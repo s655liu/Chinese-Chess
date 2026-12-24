@@ -1,27 +1,15 @@
 import UI from './ui.js';
+import { renderHeroBoard, initLearnDiagrams } from './modules/diagrams.js';
+import { getSavedLang } from './modules/i18n.js';
 
 document.addEventListener('DOMContentLoaded', () => {
+    const lang = getSavedLang();
     window.app = new UI();
 
-    // Tab Switching Logic
-    const navLinks = document.querySelectorAll('.nav-link');
-    const tabPanes = document.querySelectorAll('.tab-pane');
+    const heroBoardEl = document.getElementById('hero-board-svg');
+    if (heroBoardEl) {
+        renderHeroBoard(heroBoardEl);
+    }
 
-    navLinks.forEach(link => {
-        link.addEventListener('click', () => {
-            const targetTab = link.getAttribute('data-tab');
-
-            // Update nav links
-            navLinks.forEach(l => l.classList.remove('active'));
-            link.classList.add('active');
-
-            // Update tab panes
-            tabPanes.forEach(pane => {
-                pane.classList.remove('active');
-                if (pane.id === `tab-${targetTab}`) {
-                    pane.classList.add('active');
-                }
-            });
-        });
-    });
+    initLearnDiagrams(lang);
 });

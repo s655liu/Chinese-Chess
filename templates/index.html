@@ -4,158 +4,246 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Xiangqi Pro | Premium Chinese Chess</title>
-    <meta name="description" content="Experience premium Chinese Chess (Xiangqi) with advanced AI, real-time history, and synthesized sound. Detailed rules and history available at https://en.wikipedia.org/wiki/Xiangqi">
+    <title>Xiangqi Pro | Chinese Chess</title>
+    <meta name="description" content="Play Chinese Chess (Xiangqi) against an AI engine, in private online rooms, or locally on one screen—with interactive rules and tactical diagrams.">
     <link rel="icon" type="image/png" href="static/images/favicon.png">
-    <!-- Modular CSS -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="static/css/base.css">
     <link rel="stylesheet" href="static/css/dashboard.css">
     <link rel="stylesheet" href="static/css/game.css">
     <link rel="stylesheet" href="static/css/learn.css">
     <link rel="stylesheet" href="static/css/overlays.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Serif+TC:wght@600;900&display=swap"
-        rel="stylesheet">
 </head>
 
 <body>
     <div id="app">
-        <!-- All overlays start hidden now -->
-        <div id="auth-overlay" class="setup-overlay">
-            <div class="setup-card glass-panel">
-                <h2 style="color: #3b82f6; margin-bottom: 2.5rem; font-family: 'Noto Serif TC', serif; font-weight: 900; font-size: 2rem;">Xiangqi Pro</h2>
-                <div id="login-form-container">
-                    <input type="text" id="login-username" placeholder="Username" class="btn glass-btn" style="width: 100%; margin-bottom: 1rem; text-align: left;">
-                    <input type="password" id="login-password" placeholder="Password" class="btn glass-btn" style="width: 100%; margin-bottom: 1rem; text-align: left;">
-                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 2rem; color: #888; font-size: 0.9rem;">
-                        <input type="checkbox" id="login-remember" style="width: auto; margin: 0;">
-                        <label for="login-remember">Remember Me</label>
+        <!-- Sign In Modal -->
+        <div id="auth-overlay" class="setup-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+            <div class="setup-card">
+                <div class="modal-header">
+                    <h2 id="auth-modal-title" class="modal-title" data-i18n="authTitle">Sign In</h2>
+                    <button type="button" class="modal-close-btn btn-close-overlay" aria-label="Close sign in dialog">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <form id="login-form" novalidate>
+                    <div id="login-error" class="form-error" role="alert"></div>
+
+                    <div class="form-field">
+                        <label for="login-username" class="form-label" data-i18n="labelUsername">Username</label>
+                        <input type="text" id="login-username" name="username" class="input-field" autocomplete="username" data-i18n-placeholder="placeholderUsername" placeholder="Enter your username" required>
                     </div>
-                    <button id="btn-login" class="btn primary-btn" style="width: 100%;">Login</button>
-                    <div style="margin: 1.5rem 0; display: flex; align-items: center; gap: 1rem;">
-                        <hr style="flex: 1; border: 0; border-top: 1px solid rgba(255,255,255,0.1);">
-                        <span style="color: #555; font-size: 0.8rem;">OR</span>
-                        <hr style="flex: 1; border: 0; border-top: 1px solid rgba(255,255,255,0.1);">
+
+                    <div class="form-field">
+                        <label for="login-password" class="form-label" data-i18n="labelPassword">Password</label>
+                        <input type="password" id="login-password" name="password" class="input-field" autocomplete="current-password" data-i18n-placeholder="placeholderPassword" placeholder="Enter your password" required>
                     </div>
-                    <button id="btn-guest-entry" class="btn glass-btn" style="width: 100%;">Continue as Guest</button>
-                    <p style="margin-top: 1.5rem; color: #888;">New player? <a href="/register" style="color: #3b82f6;">Register here</a></p>
-                </div>
-            </div>
-        </div>
 
-        <div id="mode-selection-overlay" class="setup-overlay">
-            <div class="setup-card glass-panel" style="max-width: 500px;">
-                <h2 style="color: #3b82f6; margin-bottom: 2rem;">Choose Opponent</h2>
-                <div style="display: flex; flex-direction: column; gap: 1rem;">
-                    <button id="btn-choose-ai" class="btn primary-btn" style="padding: 1.5rem;">Play with AI</button>
-                    <button id="btn-choose-multi" class="btn glass-btn" style="padding: 1.5rem;">Online Multiplayer</button>
-                    <button id="btn-choose-local" class="btn glass-btn" style="padding: 1.5rem;">Local Pass & Play</button>
-                </div>
-                <button class="btn-close-overlay" style="margin-top: 2rem; background: none; border: none; color: #555; cursor: pointer;">← Close</button>
-            </div>
-        </div>
-
-        <div id="ai-difficulty-overlay" class="setup-overlay">
-            <div class="setup-card glass-panel" style="max-width: 500px;">
-                <h3 style="color: #888; font-size: 0.8rem; text-transform: uppercase; margin-bottom: 1rem;">Choose Your Side</h3>
-                <div class="side-selection" style="display: flex; justify-content: center; gap: 2rem; margin-bottom: 2rem;">
-                    <button class="btn-side active" data-side="red" style="background: none; border: none; cursor: pointer;">
-                        <div class="piece-preview red" style="width: 70px; height: 70px; font-size: 2rem; margin: 0 auto 0.5rem;">帥</div>
-                        <span style="color: #ff4d4d; font-size: 0.8rem; font-weight: 800;">RED (FIRST)</span>
-                    </button>
-                    <button class="btn-side" data-side="black" style="background: none; border: none; cursor: pointer;">
-                        <div class="piece-preview black" style="width: 70px; height: 70px; font-size: 2rem; margin: 0 auto 0.5rem;">將</div>
-                        <span style="color: #888; font-size: 0.8rem; font-weight: 800;">BLACK (SECOND)</span>
-                    </button>
-                </div>
-
-                <h3 style="color: #888; font-size: 0.8rem; text-transform: uppercase; margin-bottom: 1rem;">Select Difficulty</h3>
-                <div class="difficulty-options" style="display: flex; flex-direction: column; gap: 1rem;">
-                    <button class="btn glass-btn btn-ai-level" data-level="easy" style="padding: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
-                        <span>Easy</span>
-                        <small style="color: #666;">Casual play</small>
-                    </button>
-                    <button class="btn glass-btn btn-ai-level" data-level="medium" style="padding: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
-                        <span>Medium</span>
-                        <small style="color: #666;">Standard challenge</small>
-                    </button>
-                    <button class="btn primary-btn btn-ai-level" data-level="hard" style="padding: 1.5rem; display: flex; justify-content: space-between; align-items: center;">
-                        <span>Hard</span>
-                        <small style="opacity: 0.7;">Expert engine</small>
-                    </button>
-                </div>
-                <div style="margin-top: 1.5rem; display: flex; flex-direction: column; gap: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 12px;">
-                    <label class="switch" style="display: flex; align-items: center; gap: 0.75rem; cursor: pointer; color: #888; font-size: 0.9rem;">
-                        <input type="checkbox" id="check-timed-game" checked style="width: 1.2rem; height: 1.2rem; cursor: pointer;">
-                        <span>Enable Game Timer</span>
+                    <label class="checkbox-row" for="login-remember">
+                        <input type="checkbox" id="login-remember" name="remember">
+                        <span data-i18n="keepSignedIn">Keep me signed in</span>
                     </label>
-                    
-                    <div id="ai-time-settings" style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; border-top: 1px solid rgba(255,255,255,0.05); pt: 0.75rem;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="color: #888; font-size: 0.8rem;">Match Duration</span>
-                            <span id="label-match-time" style="color: #3b82f6; font-weight: 800; font-size: 0.9rem;">15 min</span>
-                        </div>
-                        <input type="range" id="input-match-time" min="5" max="60" step="5" value="15" style="width: 100%; accent-color: #3b82f6; cursor: pointer;">
-                    </div>
-                </div>
-                
-                <button id="btn-start-game" class="btn primary-btn" style="width: 100%; margin-top: 2rem; padding: 1.2rem; font-size: 1.1rem; font-weight: 800; letter-spacing: 1px; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3);">
-                    START GAME
-                </button>
 
-                <button id="btn-back-to-mode" style="margin-top: 1.5rem; background: none; border: none; color: #555; cursor: pointer; font-size: 0.9rem;">← Back</button>
+                    <button type="submit" id="btn-login" class="btn btn-primary btn-block" data-i18n="signIn">Sign In</button>
+                </form>
+
+                <div class="auth-divider" data-i18n="authOr">or</div>
+                <button type="button" id="btn-guest-entry" class="btn btn-secondary btn-block" data-i18n="continueGuest">Continue as Guest</button>
+
+                <p class="modal-footer-note">
+                    <span data-i18n="newToApp">New to Xiangqi Pro?</span> <a href="/register" data-i18n="createAccountLink">Create an account</a>
+                </p>
             </div>
         </div>
 
-        <div id="lobby-overlay" class="setup-overlay">
-            <div class="setup-card glass-panel" style="max-width: 650px; padding: 3.5rem;">
-                <h2 style="color: #3b82f6; margin-bottom: 2.5rem; font-family: 'Noto Serif TC', serif; font-weight: 900; font-size: 2rem; text-align: center;">Game Lobby</h2>
-                
-                <div style="display: grid; grid-template-columns: 1fr auto 1fr; gap: 2.5rem; align-items: stretch; margin-bottom: 3rem;">
-                    <!-- Create Section -->
-                    <div style="display: flex; flex-direction: column; gap: 1.2rem;">
-                        <div style="color: #888; font-size: 0.75rem; text-transform: uppercase; font-weight: 800; letter-spacing: 1px;">Start New</div>
-                        <button id="btn-create-room" class="btn primary-btn" style="height: 100%; padding: 2.5rem 1.5rem; font-size: 1.1rem; line-height: 1.4; border-radius: 16px;">
-                            Create<br>Private Room
-                        </button>
+        <!-- Unified Match Setup Modal -->
+        <div id="setup-overlay" class="setup-overlay" role="dialog" aria-modal="true" aria-labelledby="setup-modal-title">
+            <div class="setup-card">
+                <div class="modal-header">
+                    <h2 id="setup-modal-title" class="modal-title" data-i18n="setupTitle">New Match</h2>
+                    <button type="button" class="modal-close-btn btn-close-overlay" aria-label="Close match setup">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <div class="mode-tabs" role="tablist" aria-label="Match mode">
+                    <button type="button" class="mode-tab active" role="tab" aria-selected="true" data-mode="ai" data-i18n="tabAi">vs AI</button>
+                    <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="multiplayer" data-i18n="tabOnline">Online Room</button>
+                    <button type="button" class="mode-tab" role="tab" aria-selected="false" data-mode="local" data-i18n="tabLocal">Pass &amp; Play</button>
+                </div>
+
+                <!-- Tab 1: vs AI -->
+                <div id="pane-ai" class="mode-pane active" role="tabpanel">
+                    <div class="setup-group">
+                        <span class="setup-group-label" data-i18n="playAs">Play as</span>
+                        <div class="side-selection">
+                            <button type="button" class="btn-side active" data-side="red">
+                                <span class="piece-preview red" aria-hidden="true">帥</span>
+                                <span class="side-copy">
+                                    <span class="side-title" data-i18n="sideRed">Red</span>
+                                    <span class="side-sub" data-i18n="sideRedSub">Moves first</span>
+                                </span>
+                            </button>
+                            <button type="button" class="btn-side" data-side="black">
+                                <span class="piece-preview black" aria-hidden="true">將</span>
+                                <span class="side-copy">
+                                    <span class="side-title" data-i18n="sideBlack">Black</span>
+                                    <span class="side-sub" data-i18n="sideBlackSub">Moves second</span>
+                                </span>
+                            </button>
+                        </div>
                     </div>
 
-                    <!-- Vertical Divider -->
-                    <div style="width: 1px; background: rgba(255,255,255,0.08); position: relative; margin: 1rem 0;">
-                        <span style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); background: #1a1917; padding: 0.6rem; color: #555; font-size: 0.75rem; font-weight: 900; border-radius: 50%; border: 1px solid rgba(255,255,255,0.08); z-index: 1;">OR</span>
+                    <div class="setup-group">
+                        <span class="setup-group-label" data-i18n="engineStrength">Engine strength</span>
+                        <div class="option-row-3">
+                            <button type="button" class="choice-chip btn-ai-level" data-level="easy">
+                                <span data-i18n="levelEasy">Easy</span>
+                                <small data-i18n="levelEasySub">Casual</small>
+                            </button>
+                            <button type="button" class="choice-chip btn-ai-level" data-level="medium">
+                                <span data-i18n="levelMedium">Medium</span>
+                                <small data-i18n="levelMediumSub">Tactical</small>
+                            </button>
+                            <button type="button" class="choice-chip btn-ai-level active" data-level="hard">
+                                <span data-i18n="levelHard">Hard</span>
+                                <small data-i18n="levelHardSub">Deep search</small>
+                            </button>
+                        </div>
                     </div>
 
-                    <!-- Join Section -->
-                    <div style="display: flex; flex-direction: column; gap: 1.2rem;">
-                        <div style="color: #888; font-size: 0.75rem; text-transform: uppercase; font-weight: 800; letter-spacing: 1px;">Join Existing</div>
-                        <div style="display: flex; flex-direction: column; gap: 0.8rem; height: 100%;">
-                            <input type="text" id="join-room-id" placeholder="Enter Room ID" class="btn glass-btn" style="width: 100%; text-align: left; padding: 1.2rem; border-color: rgba(255,255,255,0.1); border-radius: 12px; font-size: 0.95rem;">
-                            <button id="btn-join-room" class="btn glass-btn" style="width: 100%; padding: 1.2rem; font-weight: 800; background: rgba(255,255,255,0.03); border-radius: 12px; transition: all 0.2s;">JOIN MATCH</button>
+                    <div class="setup-group">
+                        <span class="setup-group-label" data-i18n="clockPerPlayer">Clock per player</span>
+                        <div class="option-row-4">
+                            <button type="button" class="choice-chip btn-time-ai" data-minutes="0"><span data-i18n="timeNone">None</span></button>
+                            <button type="button" class="choice-chip btn-time-ai" data-minutes="10"><span data-i18n="time10">10 min</span></button>
+                            <button type="button" class="choice-chip btn-time-ai active" data-minutes="15"><span data-i18n="time15">15 min</span></button>
+                            <button type="button" class="choice-chip btn-time-ai" data-minutes="30"><span data-i18n="time30">30 min</span></button>
+                        </div>
+                    </div>
+
+                    <button type="button" id="btn-start-ai" class="btn btn-primary btn-lg btn-block" data-i18n="startAiMatch">Start AI Match</button>
+                </div>
+
+                <!-- Tab 2: Online Room -->
+                <div id="pane-multiplayer" class="mode-pane" role="tabpanel">
+                    <div id="lobby-auth-notice" class="lobby-card">
+                        <h3 data-i18n="lobbyAuthTitle">Sign in for online matches</h3>
+                        <p data-i18n="lobbyAuthDesc">Online rooms use your account to assign Red and Black seats, track Elo rating, and save match history.</p>
+                        <button type="button" class="btn btn-primary btn-show-auth" data-i18n="signInContinue">Sign In to Continue</button>
+                    </div>
+
+                    <div id="lobby-controls" class="lobby-stack" hidden>
+                        <div id="lobby-error" class="form-error" role="alert"></div>
+
+                        <div class="lobby-card">
+                            <h3 data-i18n="quickMatchTitle">Quick Match</h3>
+                            <p data-i18n="quickMatchDesc">Pairs you automatically with another queued player of similar Elo rating.</p>
+                            <div class="quick-match-row">
+                                <button type="button" id="btn-quick-match" class="btn btn-primary btn-block" data-i18n="findOpponent">Find Opponent</button>
+                                <button type="button" id="btn-cancel-queue" class="btn btn-ghost btn-sm" data-i18n="cancel" hidden>Cancel</button>
+                            </div>
+                        </div>
+
+                        <div class="lobby-card">
+                            <h3 data-i18n="hostRoomTitle">Host a private room</h3>
+                            <p data-i18n="hostRoomDesc">Generates an 8-character room code you can copy and share directly from the board sidebar.</p>
+                            <button type="button" id="btn-create-room" class="btn btn-secondary btn-block" data-i18n="createRoom">Create Private Room</button>
+                        </div>
+
+                        <div class="lobby-card">
+                            <h3 data-i18n="joinRoomTitle">Join with a room code</h3>
+                            <form id="join-room-form" class="join-row">
+                                <label for="join-room-id" class="sr-only" data-i18n="privateRoomCode">Room code</label>
+                                <input type="text" id="join-room-id" class="input-field" data-i18n-placeholder="joinRoomPlaceholder" placeholder="e.g. a1b2c3d4" autocomplete="off" required>
+                                <button type="submit" id="btn-join-room" class="btn btn-secondary" data-i18n="joinMatch">Join Match</button>
+                            </form>
                         </div>
                     </div>
                 </div>
 
-                <div style="text-align: center;">
-                    <button class="btn-close-overlay" style="background: none; border: none; color: #555; cursor: pointer; font-size: 0.9rem; transition: color 0.2s;">← Back to Mode Selection</button>
+                <!-- Tab 3: Local Pass & Play -->
+                <div id="pane-local" class="mode-pane" role="tabpanel">
+                    <div class="setup-group">
+                        <span class="setup-group-label" data-i18n="clockPerPlayer">Clock per player</span>
+                        <div class="option-row-4">
+                            <button type="button" class="choice-chip btn-time-local" data-minutes="0"><span data-i18n="timeNone">None</span></button>
+                            <button type="button" class="choice-chip btn-time-local" data-minutes="10"><span data-i18n="time10">10 min</span></button>
+                            <button type="button" class="choice-chip btn-time-local active" data-minutes="15"><span data-i18n="time15">15 min</span></button>
+                            <button type="button" class="choice-chip btn-time-local" data-minutes="30"><span data-i18n="time30">30 min</span></button>
+                        </div>
+                    </div>
+                    <p style="color: var(--ash-stone); font-size: 0.875rem; margin-bottom: 20px;" data-i18n="localNote">
+                        Red and Black take turns on the same device. Use Flip Board at any time to orient the pieces.
+                    </p>
+                    <button type="button" id="btn-start-local" class="btn btn-primary btn-lg btn-block" data-i18n="startLocalMatch">Start Local Match</button>
                 </div>
             </div>
         </div>
 
+        <!-- Player Profile & Past Games Modal -->
+        <div id="profile-overlay" class="setup-overlay" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+            <div class="setup-card profile-card">
+                <div class="modal-header">
+                    <h2 id="profile-modal-title" class="modal-title" data-i18n="profileTitle">Player Profile</h2>
+                    <button type="button" class="modal-close-btn btn-close-overlay" aria-label="Close profile dialog">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                    </button>
+                </div>
+
+                <div class="profile-stats-row">
+                    <div class="profile-stat">
+                        <span class="profile-stat-label" data-i18n="statRating">Elo Rating</span>
+                        <span id="profile-rating" class="profile-stat-value">1200</span>
+                    </div>
+                    <div class="profile-stat">
+                        <span class="profile-stat-label" data-i18n="statWins">Wins</span>
+                        <span id="profile-wins" class="profile-stat-value">0</span>
+                    </div>
+                    <div class="profile-stat">
+                        <span class="profile-stat-label" data-i18n="statLosses">Losses</span>
+                        <span id="profile-losses" class="profile-stat-value">0</span>
+                    </div>
+                </div>
+
+                <div class="profile-games-section">
+                    <h3 class="profile-section-title" data-i18n="recentMatches">Recent Online Matches</h3>
+                    <div id="profile-games-list" class="profile-games-list">
+                        <p class="profile-empty" data-i18n="noMatchesYet">No online matches recorded yet.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Header -->
         <header class="main-header">
             <div class="header-content">
-                <h1 class="logo" id="logo-home" style="cursor: pointer;">Xiangqi Pro</h1>
-                <div class="header-actions" style="display: flex; align-items: center; gap: 2rem;">
-                    <nav class="nav-tabs">
-                        <button class="nav-link" data-view="game">NEW GAME</button>
-                        <button class="nav-link" data-view="learn">INFO</button>
+                <div class="header-left">
+                    <button type="button" class="logo-btn" id="logo-home" aria-label="Xiangqi Pro home">
+                        <span class="brand-seal" aria-hidden="true">帥</span>
+                        <span class="logo-text" data-i18n="brand">Xiangqi Pro</span>
+                    </button>
+                    <nav class="nav-tabs" aria-label="Main navigation">
+                        <button type="button" class="nav-link" data-view="game" data-i18n="navPlay">Play</button>
+                        <button type="button" class="nav-link" data-view="learn" data-i18n="navLearn">Learn</button>
                     </nav>
-                    <div id="user-info" style="display: none; align-items: center; gap: 1rem;">
-                        <span id="display-username" style="color: #60a5fa; font-weight: bold;"></span>
-                        <a href="/logout" class="btn glass-btn" style="padding: 0.4rem 0.8rem; font-size: 0.8rem;">Logout</a>
+                </div>
+
+                <div class="header-actions">
+                    <button type="button" id="btn-quit-match" class="btn btn-danger btn-sm btn-quit-header" data-i18n="quitMatch" hidden>Quit Match</button>
+                    <button type="button" id="btn-lang-toggle" class="lang-toggle-btn" title="Switch language / 切换语言">中文</button>
+                    <div id="user-info" class="user-info">
+                        <button type="button" id="btn-open-profile" class="user-badge user-badge-btn" title="View profile & match history">
+                            <span id="display-username" class="user-name"></span>
+                            <span id="display-rating" class="user-rating"></span>
+                        </button>
+                        <a href="/logout" id="btn-logout" class="btn btn-ghost btn-sm" data-i18n="signOut">Sign Out</a>
                     </div>
-                    <div id="guest-controls" style="display: flex; align-items: center; gap: 1rem;">
-                        <button class="btn primary-btn btn-show-auth" style="padding: 0.4rem 1rem; font-size: 0.8rem;">Sign In</button>
+                    <div id="guest-controls" class="guest-controls">
+                        <button type="button" id="btn-header-signin" class="btn btn-ghost btn-sm btn-show-auth" data-i18n="signIn">Sign In</button>
                     </div>
                 </div>
             </div>
@@ -163,33 +251,56 @@
 
         <main class="main-content">
             <!-- Dashboard View -->
-            <div id="view-dashboard" class="content-view active">
+            <section id="view-dashboard" class="content-view active" aria-label="Home">
                 <div class="dashboard-hero">
                     <div class="hero-text">
-                        <h1>Master the Art of <span style="color: #3b82f6;">Xiangqi</span></h1>
-                        <p>Join thousands of players in the most authentic Chinese Chess experience online.</p>
+                        <h1 class="hero-title"><span data-i18n="heroTitlePrefix">Play Traditional </span><span class="hero-title-accent" data-i18n="heroTitleAccent">Xiangqi</span></h1>
+                        <p class="hero-subtitle" data-i18n="heroSubtitle">
+                            Challenge the built-in engine across three strength levels, open a private online room with a shareable code, or play across one screen with real rules and clocks.
+                        </p>
                         <div class="hero-actions">
-                            <button class="btn primary-btn btn-trigger-game" style="padding: 1.2rem 2.5rem; font-size: 1.1rem;">START PLAYING</button>
-                            <button class="btn glass-btn btn-trigger-learn" style="padding: 1.2rem 2.5rem; font-size: 1.1rem;">LEARN RULES</button>
+                            <button type="button" class="btn btn-primary btn-lg btn-trigger-game" data-i18n="ctaPlayNow">Play Now</button>
+                            <button type="button" class="btn btn-secondary btn-lg btn-trigger-learn" data-i18n="ctaLearnRules">Learn the Rules</button>
                         </div>
-                        <div id="dashboard-auth-prompt" style="margin-top: 3rem; padding: 2rem; background: rgba(59, 130, 246, 0.05); border-radius: 20px; border: 1px solid rgba(59, 130, 246, 0.1); max-width: 500px;">
-                            <h3 style="margin-bottom: 0.5rem; color: #fff;">Join the Community</h3>
-                            <p style="color: #888; margin-bottom: 1.5rem; font-size: 0.95rem; line-height: 1.5;">Create an account to track your progress and compete in ranked multiplayer matches.</p>
-                            <button class="btn primary-btn btn-show-auth" style="padding: 0.8rem 1.5rem; font-size: 0.9rem;">Sign Up Now</button>
-                        </div>
+
+                        <dl class="hero-modes-list">
+                            <div class="hero-mode-item">
+                                <dt data-i18n="modeAiTitle">AI Engine</dt>
+                                <dd data-i18n="modeAiDesc">Play as Red or Black against Easy, Medium, or deep-search Hard AI.</dd>
+                            </div>
+                            <div class="hero-mode-item">
+                                <dt data-i18n="modeRoomsTitle">Private Rooms</dt>
+                                <dd data-i18n="modeRoomsDesc">Real-time Socket.IO matches with instant 8-character invite codes and Elo tracking.</dd>
+                            </div>
+                            <div class="hero-mode-item">
+                                <dt data-i18n="modeRulesTitle">Interactive Rules</dt>
+                                <dd data-i18n="modeRulesDesc">Inspect every piece, Horse's Leg, Elephant's Eye, and Palace rule.</dd>
+                            </div>
+                        </dl>
                     </div>
-                    <div class="hero-image"></div>
+
+                    <div class="hero-board-showcase">
+                        <div class="showcase-frame" id="hero-board-svg" aria-label="Xiangqi board showing the Central Cannon opening"></div>
+                        <p class="showcase-caption" data-i18n="showcaseCaption">Central Cannon Opening (中炮局) · Traditional 9×10 Rosewood Board</p>
+                    </div>
                 </div>
-            </div>
+            </section>
 
             <!-- Game View -->
-            <div id="view-game" class="content-view">
+            <section id="view-game" class="content-view" aria-label="Game board">
                 <div class="game-container">
                     <div class="game-board-section">
+                        <div id="eval-bar-wrap" class="eval-bar-wrap" aria-label="Position evaluation">
+                            <span id="eval-score-label" class="eval-score-label">0.0</span>
+                            <div class="eval-bar-track">
+                                <div id="eval-bar-fill" class="eval-bar-fill" style="height: 50%;"></div>
+                            </div>
+                        </div>
                         <div class="board-wrapper">
                             <div class="xiangqi-board" id="board">
-                                <div class="board-inner" id="board-inner">
+                                <div class="board-inner" id="board-inner" role="grid" aria-label="Xiangqi 9 by 10 board">
                                     <div class="grid-layer"></div>
+                                    <div class="hint-layer" id="hint-layer"></div>
                                     <div class="interaction-layer"></div>
                                 </div>
                             </div>
@@ -197,190 +308,224 @@
                     </div>
 
                     <aside class="game-sidebar">
-                        <div class="controls-panel glass-panel">
-                            <div class="timer-container">
-                                <div id="timer-red" class="player-timer red active">
-                                    <span class="player-label">RED</span>
-                                    <span class="timer-value">10:00</span>
+                        <div class="controls-panel panel-surface">
+                            <!-- Multiplayer Room Invite Bar -->
+                            <div id="room-bar" class="room-bar">
+                                <div class="room-meta">
+                                    <span class="room-label" data-i18n="privateRoomCode">Private Room Code</span>
+                                    <span id="room-code-display" class="room-code-value">--------</span>
                                 </div>
-                                <div id="timer-black" class="player-timer black">
-                                    <span class="player-label">BLACK</span>
-                                    <span class="timer-value">10:00</span>
+                                <button type="button" id="btn-copy-room" class="btn btn-secondary btn-sm" data-i18n="copyCode">Copy Code</button>
+                            </div>
+
+                            <!-- Player Cards -->
+                            <div class="players-stack">
+                                <div id="card-top" class="player-card black">
+                                    <div class="player-identity">
+                                        <span class="player-emblem" id="emblem-top" aria-hidden="true">將</span>
+                                        <div class="player-details">
+                                            <div class="player-name-row">
+                                                <span id="name-top" class="player-name">Black</span>
+                                                <span class="turn-pill" data-i18n="turnBadge">Turn</span>
+                                            </div>
+                                            <div id="captured-top" class="captured-tray" aria-label="Captured pieces"></div>
+                                        </div>
+                                    </div>
+                                    <span id="timer-top" class="timer-value">15:00</span>
+                                </div>
+
+                                <div id="card-bottom" class="player-card red active">
+                                    <div class="player-identity">
+                                        <span class="player-emblem" id="emblem-bottom" aria-hidden="true">帥</span>
+                                        <div class="player-details">
+                                            <div class="player-name-row">
+                                                <span id="name-bottom" class="player-name">Red</span>
+                                                <span class="turn-pill" data-i18n="turnBadge">Turn</span>
+                                            </div>
+                                            <div id="captured-bottom" class="captured-tray" aria-label="Captured pieces"></div>
+                                        </div>
+                                    </div>
+                                    <span id="timer-bottom" class="timer-value">15:00</span>
                                 </div>
                             </div>
 
+                            <!-- Live Status / Check / Hint / Victory Banner -->
+                            <div id="game-status-banner" class="status-banner" role="status" aria-live="polite"></div>
 
-                            <div id="ai-status-bar" style="display: none; margin-bottom: 1rem; padding: 1rem; background: rgba(255,255,255,0.02); border-radius: 12px; border: 1px solid rgba(255,255,255,0.05);">
-                                <div style="display: flex; justify-content: space-between; align-items: center;">
-                                    <span style="color: #666; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px;">AI Opponent</span>
-                                    <span id="ai-level-label" class="badge" style="background: rgba(59, 130, 246, 0.1); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.2); padding: 2px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 800;">EASY</span>
-                                </div>
-                                <div id="ai-thinking-indicator" style="display: none; margin-top: 0.6rem; font-size: 0.8rem; color: #3b82f6; font-weight: 600;">
-                                    <span class="dot-typing"></span> AI is thinking...
+                            <!-- Inline Confirmations (Quit, Resign & Draw) -->
+                            <div id="quit-confirm-bar" class="resign-confirm-bar" role="alert">
+                                <span id="quit-confirm-text" data-i18n="confirmQuitText">Quit this match? Current progress will be lost.</span>
+                                <div class="resign-confirm-actions">
+                                    <button type="button" id="btn-confirm-quit" class="btn btn-danger btn-sm" data-i18n="confirmQuitBtn">Quit Match</button>
+                                    <button type="button" id="btn-cancel-quit" class="btn btn-ghost btn-sm" data-i18n="cancel">Cancel</button>
                                 </div>
                             </div>
 
-                            <div id="game-message"></div>
+                            <div id="resign-confirm-bar" class="resign-confirm-bar" role="alert">
+                                <span data-i18n="confirmResignText">Resign this match?</span>
+                                <div class="resign-confirm-actions">
+                                    <button type="button" id="btn-confirm-resign" class="btn btn-danger btn-sm" data-i18n="confirmResignBtn">Yes, Resign</button>
+                                    <button type="button" id="btn-cancel-resign" class="btn btn-ghost btn-sm" data-i18n="cancel">Cancel</button>
+                                </div>
+                            </div>
 
+                            <div id="draw-confirm-bar" class="draw-confirm-bar" role="alert">
+                                <span id="draw-confirm-text" data-i18n="confirmDrawLocalText">End this match as a draw?</span>
+                                <div class="resign-confirm-actions">
+                                    <button type="button" id="btn-confirm-draw" class="btn btn-secondary btn-sm" data-i18n="confirmDrawLocalBtn">Declare Draw</button>
+                                    <button type="button" id="btn-cancel-draw" class="btn btn-ghost btn-sm" data-i18n="cancel">Cancel</button>
+                                </div>
+                            </div>
+
+                            <div id="incoming-draw-bar" class="draw-confirm-bar" role="alert">
+                                <span data-i18n="incomingDrawText">Opponent offered a draw</span>
+                                <div class="resign-confirm-actions">
+                                    <button type="button" id="btn-accept-draw" class="btn btn-primary btn-sm" data-i18n="accept">Accept</button>
+                                    <button type="button" id="btn-decline-draw" class="btn btn-ghost btn-sm" data-i18n="decline">Decline</button>
+                                </div>
+                            </div>
+
+                            <!-- Controls Grid -->
                             <div class="sidebar-controls">
-                                <button id="btn-reset" class="btn primary-btn">New Game</button>
-                                <button id="btn-hint" class="btn glass-btn">Get Hint</button>
-                                <button id="btn-resign" class="btn btn-danger">Resign</button>
-                                <button id="btn-coords" class="btn glass-btn">Coords: ON</button>
+                                <button type="button" id="btn-new-match" class="btn btn-primary" data-i18n="btnNewMatch">New Match</button>
+                                <button type="button" id="btn-hint" class="btn btn-secondary" data-i18n="btnHint">Hint</button>
+                                <button type="button" id="btn-undo" class="btn btn-secondary" data-i18n="btnUndo" disabled>Undo</button>
+                                <button type="button" id="btn-flip" class="btn btn-secondary" data-i18n="btnFlip">Flip Board</button>
+                                <button type="button" id="btn-coords" class="btn btn-secondary">Coords: ON</button>
+                                <button type="button" id="btn-sound" class="btn btn-secondary">Sound: ON</button>
+                                <button type="button" id="btn-eval-toggle" class="btn btn-secondary">Eval: ON</button>
+                                <button type="button" id="btn-draw" class="btn btn-secondary" data-i18n="btnDraw">Draw</button>
+                                <button type="button" id="btn-resign" class="btn btn-danger btn-span-2" data-i18n="btnResign">Resign</button>
                             </div>
 
+                            <!-- Move History -->
                             <div class="move-history">
                                 <div class="move-history-header">
-                                    <h3>Move History</h3>
+                                    <div class="move-history-title-group">
+                                        <h3 data-i18n="moveHistoryTitle">Move History</h3>
+                                        <span id="move-count" class="move-count">0 moves</span>
+                                    </div>
+                                    <div class="replay-controls" aria-label="Replay moves">
+                                        <button type="button" id="btn-notation" class="notation-toggle-btn" title="Toggle traditional Chinese notation">a-i</button>
+                                        <button type="button" id="btn-replay-first" class="replay-btn" title="First position (Home)" aria-label="Jump to start" disabled>|&lt;</button>
+                                        <button type="button" id="btn-replay-prev" class="replay-btn" title="Previous move (Left Arrow)" aria-label="Previous move" disabled>&lt;</button>
+                                        <button type="button" id="btn-replay-next" class="replay-btn" title="Next move (Right Arrow)" aria-label="Next move" disabled>&gt;</button>
+                                        <button type="button" id="btn-replay-live" class="replay-btn" title="Latest move (End)" aria-label="Jump to live move" disabled>&gt;|</button>
+                                    </div>
                                 </div>
                                 <div class="history-table-container">
                                     <table class="history-table">
                                         <thead>
                                             <tr>
-                                                <th>#</th>
-                                                <th>Red</th>
-                                                <th>Black</th>
+                                                <th scope="col">#</th>
+                                                <th scope="col" data-i18n="colRed">Red</th>
+                                                <th scope="col" data-i18n="colBlack">Black</th>
                                             </tr>
                                         </thead>
-                                        <tbody id="history-body"></tbody>
+                                        <tbody id="history-body">
+                                            <tr>
+                                                <td colspan="3" class="history-empty" data-i18n="historyEmpty">Moves will appear here once play begins.</td>
+                                            </tr>
+                                        </tbody>
                                     </table>
                                 </div>
                             </div>
                         </div>
                     </aside>
                 </div>
-            </div>
+            </section>
 
             <!-- Learn View -->
-            <div id="view-learn" class="content-view">
+            <section id="view-learn" class="content-view" aria-label="Learn Xiangqi rules">
                 <div class="learn-container">
-                    <section class="learn-section" style="margin-bottom: 4rem; text-align: center;">
-                        <div class="glass-panel" style="display: inline-block; width: 100%; padding: 2.5rem; background: linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(37, 99, 235, 0.05)); border: 1px solid rgba(59, 130, 246, 0.2); border-radius: 24px;">
-                            <h2 style="color: #3b82f6; margin-bottom: 1rem; font-family: 'Noto Serif TC', serif; font-weight: 900;">Deep Dive into Xiangqi</h2>
-                            <p style="color: #ccc; margin-bottom: 2rem; max-width: 600px; margin-left: auto; margin-right: auto; line-height: 1.6;">Explore the rich history, professional opening theories, and advanced tactical analysis of Chinese Chess on the official encyclopedia.</p>
-                            <a href="https://en.wikipedia.org/wiki/Xiangqi" target="_blank" class="btn primary-btn" style="display: inline-block; padding: 1rem 2.5rem; text-decoration: none; font-size: 1rem; letter-spacing: 1px;">VISIT WIKIPEDIA</a>
-                        </div>
-                    </section>
+                    <div class="learn-intro">
+                        <h1 data-i18n="learnTitle">How to Play Xiangqi</h1>
+                        <p data-i18n-html="learnIntroHtml">
+                            The objective is to <strong>Checkmate</strong> the opposing General (帥 / 將). You win when the enemy General is under attack with no legal escape—and unlike Western chess, delivering a <strong>Stalemate</strong> (leaving your opponent with zero legal moves) also wins the game. Red always moves first.
+                        </p>
+                    </div>
 
-                    <section class="learn-section">
-                        <h2>Objective</h2>
-                        <div class="objective-card">
-                            <p>The goal of Chinese Chess is to <strong>Checkmate</strong> (capture) the enemy General.
-                                You win if the enemy General is under attack and has no legal moves to escape.
-                                Additionally, causing a <strong>Stalemate</strong> (where the opponent has no legal
-                                moves even if not in check) counts as a win for the player who made the last move.</p>
-                        </div>
-                    </section>
+                    <div class="learn-section">
+                        <h2 data-i18n="pieceMovementsTitle">Piece Movements</h2>
+                        <p class="section-lead" data-i18n="pieceMovementsLead">Select any piece to inspect its legal moves, capturing rules, and board restrictions on an exact intersection diagram.</p>
 
-                    <section class="learn-section" style="margin-top: 3rem;">
-                        <h2>Board Geography</h2>
-                        <div class="terminology-grid">
-                            <div class="term-card">
-                                <h3>The River (楚河 漢界)</h3>
-                                <div class="term-img-placeholder" style="background-image: url('static/images/board_overview.png')">
-                                </div>
-                                <p>The central division representing the historical border between the Chu and Han
-                                    states. It acts as a <strong>physical barrier</strong>: Elephants (相/象) are
-                                    forbidden from crossing it. Additionally, Soldiers (兵/卒) undergo a "promotion" upon
-                                    crossing, gaining the ability to move sideways for the remainder of the game.</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>The Palace (九宮)</h3>
-                                <div class="term-img-placeholder"
-                                    style="background-image: url('static/images/board_overview.png'); background-position: bottom;">
-                                </div>
-                                <p>A 3x3 grid marked with diagonal lines where the General (帥/將) and Advisors (仕/士)
-                                    reside. These pieces are <strong>royalty</strong> and are strictly confined to this
-                                    area; they cannot step outside its boundaries under any circumstances. The diagonal
-                                    lines also define the movement paths for the Advisors.</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Horse's Leg (別馬腿)</h3>
-                                <div class="term-img-placeholder" style="background-image: url('static/images/horse_leg_final.png')">
-                                </div>
-                                <p>A tactical blocking rule. The Horse moves one step orthogonally and then one step
-                                    diagonally. If a piece (friend or foe) occupies the point directly adjacent to the
-                                    Horse in its <strong>initial straight step</strong>, the Horse's path is "blocked"
-                                    and it cannot complete the move in that direction.</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Elephant's Eye (塞象眼)</h3>
-                                <div class="term-img-placeholder"
-                                    style="background-image: url('static/images/elephant_eye_final.png')"></div>
-                                <p>Similar to the Horse's Leg, the Elephant moves in a 2x2 diagonal leap. If any piece
-                                    occupies the <strong>exact center</strong> of that 2x2 square (the "eye"), the
-                                    Elephant is blocked from jumping to its destination point. This is a common
-                                    defensive tactic to trap an opponent's Elephant.</p>
+                        <div class="piece-explorer panel-surface">
+                            <div id="piece-selector-list" class="piece-selector-list" role="tablist" aria-label="Xiangqi pieces"></div>
+                            <div class="piece-detail-stage">
+                                <div id="piece-mini-board" class="mini-board-wrap"></div>
+                                <div id="piece-detail-copy" class="piece-detail-copy"></div>
                             </div>
                         </div>
-                    </section>
+                    </div>
 
-                    <section class="learn-section" style="margin-top: 3rem;">
-                        <h2>Piece Movements</h2>
-                        <div class="terminology-grid">
-                            <div class="term-card">
-                                <h3>General <span class="char-span">帥 / 將</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">帥</div>
-                                    <div class="piece-preview black">將</div>
+                    <div class="learn-section">
+                        <h2 data-i18n="geoTitle">Board Geography &amp; Tactical Rules</h2>
+                        <p class="section-lead" data-i18n="geoLead">Pieces move along the intersections (not the squares). Five structural rules define Xiangqi strategy.</p>
+
+                        <div class="geography-grid">
+                            <article class="geo-card panel-surface">
+                                <div class="geo-card-header">
+                                    <h3 data-i18n="geoRiverTitle">The River</h3>
+                                    <span class="char-span">楚河 漢界</span>
                                 </div>
-                                <p>Stays within the 3x3 Palace. Cannot face the enemy General directly.</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Advisor <span class="char-span">仕 / 士</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">仕</div>
-                                    <div class="piece-preview black">士</div>
-                                </div>
-                                <p>Stays within the Palace. Moves one point diagonally.</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Elephant <span class="char-span">相 / 象</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">相</div>
-                                    <div class="piece-preview black">象</div>
-                                </div>
-                                <p>Moves 2 points diagonally. Cannot cross the River. Blocked by "Elephant's Eye."</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Horse <span class="char-span">傌 / 馬</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">傌</div>
-                                    <div class="piece-preview black">馬</div>
-                                </div>
-                                <p>Moves 1 point orthogonally then 1 point diagonally (L-shape). Blocked by "Horse's
-                                    Leg."</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Chariot <span class="char-span">俥 / 車</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">俥</div>
-                                    <div class="piece-preview black">車</div>
-                                </div>
-                                <p>Moves any distance vertically or horizontally.</p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Cannon <span class="char-span">炮 / 砲</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">炮</div>
-                                    <div class="piece-preview black">砲</div>
-                                </div>
-                                <p>Moves like a Chariot, but must jump over exactly one piece (the "Screen") to capture.
+                                <div id="diag-river" class="geo-diagram"></div>
+                                <p data-i18n-html="geoRiverDescHtml">
+                                    Divides the board between Red and Black. <strong>Elephants (相 / 象)</strong> can never cross the river, while <strong>Soldiers (兵 / 卒)</strong> gain sideways movement as soon as they step across it.
                                 </p>
-                            </div>
-                            <div class="term-card">
-                                <h3>Soldier <span class="char-span">兵 / 卒</span></h3>
-                                <div class="piece-preview-container">
-                                    <div class="piece-preview red">兵</div>
-                                    <div class="piece-preview black">卒</div>
-                                </div>
-                                <p>Moves 1 point forward. After crossing the River, can also move sideways.</p>
-                            </div>
-                        </div>
-                    </section>
+                            </article>
 
+                            <article class="geo-card panel-surface">
+                                <div class="geo-card-header">
+                                    <h3 data-i18n="geoPalaceTitle">The Palace</h3>
+                                    <span class="char-span">九宮</span>
+                                </div>
+                                <div id="diag-palace" class="geo-diagram"></div>
+                                <p data-i18n-html="geoPalaceDescHtml">
+                                    A 3×3 fortress marked with diagonal lines at each end. The <strong>General (帥 / 將)</strong> moves orthogonally inside it, while <strong>Advisors (仕 / 士)</strong> guard along its diagonals. Neither piece may ever leave.
+                                </p>
+                            </article>
+
+                            <article class="geo-card panel-surface">
+                                <div class="geo-card-header">
+                                    <h3 data-i18n="geoHorseTitle">Horse's Leg</h3>
+                                    <span class="char-span">別馬腿</span>
+                                </div>
+                                <div id="diag-horse-leg" class="geo-diagram"></div>
+                                <p data-i18n-html="geoHorseDescHtml">
+                                    A Horse steps one point orthogonally, then one point diagonally outward. If <strong>any piece occupies that first orthogonal step</strong>, the Horse's leg is blocked and both destinations in that direction are illegal.
+                                </p>
+                            </article>
+
+                            <article class="geo-card panel-surface">
+                                <div class="geo-card-header">
+                                    <h3 data-i18n="geoElephantTitle">Elephant's Eye</h3>
+                                    <span class="char-span">塞象眼</span>
+                                </div>
+                                <div id="diag-elephant-eye" class="geo-diagram"></div>
+                                <p data-i18n-html="geoElephantDescHtml">
+                                    An Elephant moves exactly two points diagonally. If <strong>any piece sits on the center diagonal intersection</strong> (the "eye"), the Elephant cannot jump across that path.
+                                </p>
+                            </article>
+
+                            <article class="geo-card panel-surface">
+                                <div class="geo-card-header">
+                                    <h3 data-i18n="geoFlyingTitle">Flying General</h3>
+                                    <span class="char-span">將帥不見面</span>
+                                </div>
+                                <div id="diag-flying-general" class="geo-diagram"></div>
+                                <p data-i18n-html="geoFlyingDescHtml">
+                                    The two Generals may never face each other directly on the same file with no pieces between them. Any move that leaves an open line between <strong>帥</strong> and <strong>將</strong> is illegal—making the General a long-range endgame defender.
+                                </p>
+                            </article>
+                        </div>
+                    </div>
+
+                    <div class="learn-reference panel-surface">
+                        <p data-i18n="wikiLead">Want deeper opening theory, notation conventions, and historical context?</p>
+                        <a id="wiki-link" href="https://en.wikipedia.org/wiki/Xiangqi" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" data-i18n="wikiBtn">Read Xiangqi on Wikipedia</a>
+                    </div>
                 </div>
-            </div>
+            </section>
         </main>
     </div>
 

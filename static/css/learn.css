@@ -1,131 +1,256 @@
 .learn-container {
-    max-width: 1200px;
-    margin: 0 auto;
-    padding: 6rem 2rem;
+    max-width: 1080px;
     width: 100%;
+    margin: 0 auto;
+    padding: 40px 24px 72px;
+}
+
+.learn-intro {
+    margin-bottom: 40px;
+    max-width: 68ch;
+}
+
+.learn-intro h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2.25rem, 4vw, 3.1rem);
+    font-weight: 400;
+    line-height: 1.1;
+    color: var(--rice-paper);
+    margin-bottom: 14px;
+}
+
+.learn-intro p {
+    color: var(--ash-stone);
+    font-size: 1rem;
+    line-height: 1.65;
+}
+
+.learn-intro strong {
+    color: var(--rice-paper);
+    font-weight: 700;
 }
 
 .learn-section {
-    margin-bottom: 6rem;
+    margin-top: 48px;
 }
 
 .learn-section h2 {
-    font-family: 'Noto Serif TC', serif;
-    font-size: 2.5rem;
-    color: #fff;
-    margin-bottom: 2rem;
-    border-bottom: 2px solid rgba(59, 130, 246, 0.3);
-    padding-bottom: 0.5rem;
-    display: inline-block;
+    font-family: var(--font-display);
+    font-size: 2rem;
+    font-weight: 400;
+    line-height: 1.15;
+    color: var(--rice-paper);
+    margin-bottom: 8px;
 }
 
-.objective-card {
-    background: rgba(255, 255, 255, 0.03);
-    padding: 2.5rem;
-    border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    line-height: 1.8;
-    font-size: 1.1rem;
-    color: #ddd;
+.section-lead {
+    color: var(--ash-stone);
+    margin-bottom: 24px;
+    max-width: 65ch;
 }
 
-.objective-card strong {
-    color: var(--blue-accent);
-}
-
-.terminology-grid {
+/* Interactive Piece Explorer */
+.piece-explorer {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 2rem;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 24px;
+    padding: 20px;
+    align-items: start;
 }
 
-.term-card {
-    background: rgba(255, 255, 255, 0.02);
-    padding: 2rem;
-    border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+.piece-selector-list {
     display: flex;
     flex-direction: column;
+    gap: 6px;
 }
 
-.term-card:hover {
-    background: rgba(255, 255, 255, 0.04);
-    transform: translateY(-8px);
-    border-color: rgba(59, 130, 246, 0.3);
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+.piece-tab-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--ash-stone);
+    font-family: var(--font-sans);
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.term-card h3 {
-    font-size: 1.4rem;
-    color: var(--blue-accent);
-    margin-bottom: 1.5rem;
+.piece-tab-btn:hover {
+    background-color: var(--walnut-well);
+    color: var(--rice-paper);
+}
+
+.piece-tab-btn.active {
+    background-color: var(--walnut-well);
+    border-color: var(--antique-brass);
+    color: var(--rice-paper);
+}
+
+.piece-tab-glyphs {
+    font-family: var(--font-piece);
+    font-size: 0.95rem;
+    color: var(--antique-brass);
+}
+
+.piece-detail-stage {
+    display: grid;
+    grid-template-columns: 240px minmax(0, 1fr);
+    gap: 24px;
+    align-items: center;
+    padding: 16px;
+    background-color: var(--ink-obsidian);
+    border: 1px solid var(--hairline-warm);
+    border-radius: var(--radius-sm);
+}
+
+.mini-board-wrap {
+    width: 100%;
+    max-width: 240px;
+    aspect-ratio: 1 / 1;
+    background-color: var(--rosewood-frame);
+    border: 1px solid #4A3928;
+    border-radius: var(--radius-sm);
+    padding: 10px;
+}
+
+.mini-board-wrap svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+
+.piece-detail-copy h3 {
+    font-family: var(--font-display);
+    font-size: 1.75rem;
+    font-weight: 400;
+    color: var(--rice-paper);
+    margin-bottom: 12px;
+}
+
+.piece-discs-row {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.piece-detail-copy p {
+    color: var(--ash-stone);
+    line-height: 1.65;
+    margin-bottom: 10px;
+}
+
+.piece-rule-note {
+    font-size: 0.85rem;
+    color: var(--antique-brass);
+}
+
+/* Board Geography Grid (Code-rendered SVG Diagrams) */
+.geography-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.geo-card {
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.geo-card-header {
     display: flex;
     justify-content: space-between;
-    align-items: center;
+    align-items: baseline;
+    gap: 12px;
+}
+
+.geo-card h3 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--rice-paper);
 }
 
 .char-span {
-    font-family: 'Noto Serif TC', serif;
+    font-family: var(--font-piece);
     font-size: 0.9rem;
-    color: #666;
-    background: rgba(0, 0, 0, 0.2);
-    padding: 0.2rem 0.6rem;
-    border-radius: 4px;
+    color: var(--antique-brass);
 }
 
-.term-img-placeholder {
+.geo-diagram {
     width: 100%;
-    height: 180px;
-    background-size: cover;
-    background-position: center;
-    border-radius: 12px;
-    margin-bottom: 1.5rem;
-    border: 1px solid rgba(255, 255, 255, 0.05);
-    filter: saturate(0.8) contrast(1.1);
-}
-
-.term-card p {
-    color: var(--text-muted);
-    font-size: 0.95rem;
-    line-height: 1.7;
-}
-
-/* Piece Previews */
-.piece-preview-container {
-    display: flex;
-    gap: 1.5rem;
-    margin-bottom: 1.5rem;
-    justify-content: center;
-}
-
-.piece-preview {
-    width: 60px;
-    height: 60px;
-    border-radius: 50%;
+    height: 210px;
+    background-color: var(--rosewood-frame);
+    border: 1px solid #4A3928;
+    border-radius: var(--radius-sm);
+    padding: 10px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: 'Noto Serif TC', serif;
-    font-size: 1.8rem;
-    font-weight: 900;
-    background: radial-gradient(circle at 30% 30%, #4a3728 0%, #2c1e14 100%);
-    border: 2px solid #5d4037;
-    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.4);
 }
 
-.piece-preview.red {
-    color: #ff4d4d;
-    border-color: #8b0000;
+.geo-diagram svg {
+    width: 100%;
+    height: 100%;
+    display: block;
 }
 
-.piece-preview.black {
-    color: #e5e7eb;
-    border-color: #111;
+.geo-card p {
+    color: var(--ash-stone);
+    font-size: 0.9rem;
+    line-height: 1.65;
 }
 
-@media (max-width: 768px) {
-    .terminology-grid {
+.geo-card strong {
+    color: var(--rice-paper);
+}
+
+/* Quiet External Reference Footer */
+.learn-reference {
+    margin-top: 48px;
+    padding: 20px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.learn-reference p {
+    color: var(--ash-stone);
+    font-size: 0.9rem;
+}
+
+@media (max-width: 860px) {
+    .piece-explorer {
+        grid-template-columns: 1fr;
+    }
+
+    .piece-selector-list {
+        flex-direction: row;
+        flex-wrap: wrap;
+    }
+
+    .piece-tab-btn {
+        width: auto;
+        flex: 1 1 auto;
+    }
+
+    .piece-detail-stage {
+        grid-template-columns: 1fr;
+        justify-items: center;
+        text-align: left;
+    }
+
+    .geography-grid {
         grid-template-columns: 1fr;
     }
 }

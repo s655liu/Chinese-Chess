@@ -4,6 +4,8 @@ flask-socketio
 flask-bcrypt
 flask-login
 gevent
+gevent-websocket
 gunicorn
 python-socketio
 python-engineio
+psycopg2-binary

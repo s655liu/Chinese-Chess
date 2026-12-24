@@ -297,4 +297,13 @@ export class XiangqiGame {
         }
         return moves;
     }
+
+    serializeGame() {
+        return JSON.stringify({
+            board: this.board,
+            turn: this.currentTurn,
+            history: this.history,
+            gameOver: this.gameOver
+        });
+    }
 }

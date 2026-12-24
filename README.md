@@ -1,60 +1,62 @@
-# Xiangqi Pro | Premium Chinese Chess
+# Xiangqi Pro | Chinese Chess (中国象棋)
 
-Xiangqi Pro is a high-fidelity, professional web application for playing Chinese Chess (Xiangqi). It features a modern glassmorphism design, advanced AI capabilities, and seamless multiplayer integration.
+Xiangqi Pro is a full-stack web application for playing Traditional Chinese Chess (Xiangqi) against an AI engine, online with Elo-rated rooms and Quick Match, or locally on one screen—in both **English** and **Simplified Chinese (简体中文)**.
 
-![Xiangqi Pro Hero](static/images/hero_board.png)
+## Features
 
-## 🚀 Features
+- **Three Game Modes**:
+  - **vs AI**: Play as Red or Black against Easy, Medium, or Hard AI (iterative-deepening Negamax + PVS, Zobrist Transposition Table, Null-Move Pruning, delta-pruned Quiescence Search, and classical opening book).
+  - **Online Multiplayer**: Elo-rated **Quick Match** queue and shareable 8-character **Private Rooms** over Socket.IO with server-authorized moves, authoritative clocks, resign, and draw offers.
+  - **Local Pass & Play**: Two players on the same device with optional board flipping and configurable timers.
+- **Complete Xiangqi Rules & Analysis**:
+  - Enforces Horse's Leg (`別馬腿`), Elephant's Eye (`塞象眼`), Palace, River, Flying General (`將帥不見面`), Stalemate-wins, threefold repetition draw, perpetual-check forfeit, and 60-move draw rules.
+  - Interactive move history replay (`←`/`→`/`Home`/`End`), algebraic & traditional Chinese notation (`炮二平五`, `前車進二`), non-mutating Hint arrows, Undo, captured trays with material advantage, and a toggleable Evaluation Bar.
+- **Interactive Learn Mode**:
+  - Live SVG board diagrams explaining all 7 piece types plus River, Palace, Horse's Leg, Elephant's Eye, and Flying General rules.
+- **Bilingual UI & Active-Match Safety**:
+  - Instant `EN / 中文` switcher persisted across pages.
+  - Navigation links are locked while a match is in progress so players cannot accidentally leave without using **Quit Match**.
 
-- **Multi-Mode Gameplay**:
-  - **AI Match**: Play against a sophisticated engine with adjustable difficulty (Easy, Medium, Hard).
-  - **Online Multiplayer**: Create private rooms and compete with players worldwide via Socket.IO.
-  - **Local Pass & Play**: Enjoy a match with a friend on the same machine.
-- **Modern Interface**: Premium dark-mode aesthetic with smooth animations and interactive board elements.
-- **Live Match Feedback**:
-  - Real-time move history tracking.
-  - Interactive "Hint" system for learning.
-  - Synchronized game timers for competitive play.
-- **Educational Content**: Built-in rules, piece movement guides, and historical context for new players.
-- **Secure Authentication**: Robust user registration and login system with password complexity enforcement.
+## Technology Stack
 
-## 🛠️ Technology Stack
+- **Backend**: Python, Flask, Flask-SQLAlchemy, Flask-Login, Flask-Bcrypt, Flask-SocketIO (`gevent-websocket` in production, `threading` locally)
+- **Database**: PostgreSQL (Supabase Shared Pooler via `DATABASE_URL`) with automatic SQLite fallback locally
+- **Frontend**: Vanilla ES6+ JavaScript, HTML5, CSS3 (**Rosewood & Cinnabar** design system), inline SVG board & rules diagrams
 
-- **Backend**: Flask (Python)
-- **Database**: SQLite (SQLAlchemy ORM)
-- **Real-time**: Flask-SocketIO (Eventlet)
-- **Frontend**: Vanilla JavaScript (ES6+), HTML5, CSS3
-- **Design**: Modern Glassmorphism & Responsive Layout
+## Local Setup
 
-## 📦 Installation & Setup
-
-1. **Clone the repository**:
+1. **Install dependencies**:
    ```bash
-   git clone <repository-url>
-   cd "Chinese Chess"
+   pip install -r requirements.txt
    ```
 
-2. **Install dependencies**:
-   ```bash
-   pip install flask flask-sqlalchemy flask-socketio flask-bcrypt flask-login eventlet
-   ```
+2. **Configure environment (optional for PostgreSQL)**:
+   Copy `.env.example` to `.env` and fill in `DATABASE_URL` and `SECRET_KEY`. Without `.env`, the app runs locally using SQLite (`instance/xiangqi.db`).
 
-3. **Run the application**:
+3. **Run the app**:
    ```bash
    python app.py
    ```
+   Open `http://127.0.0.1:8080`.
 
-4. **Access the game**:
-   Open your browser and navigate to `http://127.0.0.1:8080`.
+## Deployment (Render / Railway)
 
-## 📂 Project Structure
+- Start command ([Procfile](Procfile)):
+  ```
+  web: gunicorn --worker-class geventwebsocket.gunicorn.workers.GeventWebSocketWorker -w 1 --bind 0.0.0.0:$PORT app:app
+  ```
+- Required environment variables in production:
+  - `DATABASE_URL` — PostgreSQL connection string (e.g. Supabase Session/Shared Pooler with `?sslmode=require`)
+  - `SECRET_KEY` — 32-byte random hex string
+  - `FLASK_ENV=production`
+  - `CORS_ORIGINS` — your deployed origin (e.g. `https://your-app.onrender.com`)
 
-- `static/`: Contains all CSS, JS, and image assets.
-- `templates/`: HTML templates for the dashboard and authentication.
-- `engine/`: Core Xiangqi logic and AI engine.
-- `models.py`: Database models for users and game sessions.
-- `app.py`: Flask application routes and Socket.IO event handlers.
+## Project Structure
 
-## 📜 License
-
-This project is open-source. Feel free to contribute or modify!
+- `app.py` — Flask routes, auth/profile APIs, rate limiting, and Socket.IO handlers
+- `models.py` — `User` and `Game` SQLAlchemy models
+- `matchmaking.py` — Elo-proximity Quick Match queue
+- `engine/xiangqi_engine.py` — Rules, notation, clocks, and AI search engine
+- `templates/` — `index.html` and `register.html`
+- `static/js/` — `main.js`, `ui.js`, `modules/diagrams.js`, `modules/i18n.js`
+- `static/css/` — `base.css`, `dashboard.css`, `game.css`, `learn.css`, `overlays.css`

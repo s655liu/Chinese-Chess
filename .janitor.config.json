@@ -1,0 +1,9 @@
+{
+  "docs": [
+    {
+      "file": "STRUCTURE.md",
+      "scope": "**/*.py",
+      "describes": "module structure and function signatures"
+    }
+  ]
+}
