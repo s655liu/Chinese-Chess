@@ -1,6 +1,11 @@
 import random
 import time
 
+try:
+    import gevent as _gevent
+except ImportError:
+    _gevent = None
+
 RED = 'red'
 BLACK = 'black'
 
@@ -183,6 +188,7 @@ TT_LOWER = 1
 TT_UPPER = 2
 INF = 10000000
 MATE_SCORE = 990000
+MATE_THRESHOLD = MATE_SCORE - 1000
 
 
 def format_coord(r, c):
@@ -244,6 +250,7 @@ class XiangqiEngine:
         self.halfmove_clock = 0
         self._position_counts = {board_key(self.board, self.current_turn): 1}
         self._check_history = []
+        self._position_history = []
         self.snapshots = [self._make_public_snapshot()]
         self._undo_stack = []
         self._tt = {}
@@ -505,16 +512,152 @@ class XiangqiEngine:
             return BLACK
         return None
 
-    def is_generals_facing(self, board):
-        rk = self._find_king(True, board)
-        bk = self._find_king(False, board)
-        if rk[0] != -1 and bk[0] != -1 and rk[1] == bk[1]:
-            col = rk[1]
-            for r in range(bk[0] + 1, rk[0]):
-                if board[r][col] is not None:
-                    return False
-            return True
-        return False
+    def _gen_piece_pseudo_moves(self, board, r, c, is_red, captures_only=False):
+        moves = []
+        append = moves.append
+        row = board[r]
+        piece = row[c]
+        if piece is None or (piece.isupper() != is_red):
+            return moves
+        ptype = piece.lower()
+
+        if ptype == 'r':
+            for dr, dc in ORTHO_DIRS:
+                nr, nc = r + dr, c + dc
+                while 0 <= nr < 10 and 0 <= nc < 9:
+                    target = board[nr][nc]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, nr, nc))
+                    else:
+                        if target.isupper() != is_red:
+                            append((r, c, nr, nc))
+                        break
+                    nr += dr
+                    nc += dc
+
+        elif ptype == 'c':
+            for dr, dc in ORTHO_DIRS:
+                nr, nc = r + dr, c + dc
+                while 0 <= nr < 10 and 0 <= nc < 9:
+                    target = board[nr][nc]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, nr, nc))
+                    else:
+                        nr += dr
+                        nc += dc
+                        while 0 <= nr < 10 and 0 <= nc < 9:
+                            behind = board[nr][nc]
+                            if behind is not None:
+                                if behind.isupper() != is_red:
+                                    append((r, c, nr, nc))
+                                break
+                            nr += dr
+                            nc += dc
+                        break
+                    nr += dr
+                    nc += dc
+
+        elif ptype == 'n':
+            for ldr, ldc, dests in HORSE_LEGS:
+                lr, lc = r + ldr, c + ldc
+                if 0 <= lr < 10 and 0 <= lc < 9 and board[lr][lc] is None:
+                    for ddr, ddc in dests:
+                        nr, nc = r + ddr, c + ddc
+                        if 0 <= nr < 10 and 0 <= nc < 9:
+                            target = board[nr][nc]
+                            if target is None:
+                                if not captures_only:
+                                    append((r, c, nr, nc))
+                            elif target.isupper() != is_red:
+                                append((r, c, nr, nc))
+
+        elif ptype == 'p':
+            if is_red:
+                if r > 0:
+                    target = board[r - 1][c]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, r - 1, c))
+                    elif not target.isupper():
+                        append((r, c, r - 1, c))
+                if r <= 4:
+                    if c > 0:
+                        target = row[c - 1]
+                        if target is None:
+                            if not captures_only:
+                                append((r, c, r, c - 1))
+                        elif not target.isupper():
+                            append((r, c, r, c - 1))
+                    if c < 8:
+                        target = row[c + 1]
+                        if target is None:
+                            if not captures_only:
+                                append((r, c, r, c + 1))
+                        elif not target.isupper():
+                            append((r, c, r, c + 1))
+            else:
+                if r < 9:
+                    target = board[r + 1][c]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, r + 1, c))
+                    elif target.isupper():
+                        append((r, c, r + 1, c))
+                if r >= 5:
+                    if c > 0:
+                        target = row[c - 1]
+                        if target is None:
+                            if not captures_only:
+                                append((r, c, r, c - 1))
+                        elif target.isupper():
+                            append((r, c, r, c - 1))
+                    if c < 8:
+                        target = row[c + 1]
+                        if target is None:
+                            if not captures_only:
+                                append((r, c, r, c + 1))
+                        elif target.isupper():
+                            append((r, c, r, c + 1))
+
+        elif ptype == 'b':
+            min_r, max_r = (5, 9) if is_red else (0, 4)
+            for dr, dc, er, ec in ELEPHANT_STEPS:
+                nr, nc = r + dr, c + dc
+                if min_r <= nr <= max_r and 0 <= nc < 9 and board[r + er][c + ec] is None:
+                    target = board[nr][nc]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, nr, nc))
+                    elif target.isupper() != is_red:
+                        append((r, c, nr, nc))
+
+        elif ptype == 'a':
+            min_r, max_r = (7, 9) if is_red else (0, 2)
+            for dr, dc in DIAG_DIRS:
+                nr, nc = r + dr, c + dc
+                if min_r <= nr <= max_r and 3 <= nc <= 5:
+                    target = board[nr][nc]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, nr, nc))
+                    elif target.isupper() != is_red:
+                        append((r, c, nr, nc))
+
+        elif ptype == 'k':
+            min_r, max_r = (7, 9) if is_red else (0, 2)
+            for dr, dc in ORTHO_DIRS:
+                nr, nc = r + dr, c + dc
+                if min_r <= nr <= max_r and 3 <= nc <= 5:
+                    target = board[nr][nc]
+                    if target is None:
+                        if not captures_only:
+                            append((r, c, nr, nc))
+                    elif target.isupper() != is_red:
+                        append((r, c, nr, nc))
+
+        return moves
 
     def _gen_pseudo_moves(self, board, is_red, captures_only=False):
         moves = []
@@ -683,13 +826,27 @@ class XiangqiEngine:
         return legal
 
     def get_valid_moves_for_piece(self, r, c):
+        if (
+            isinstance(r, bool) or isinstance(c, bool)
+            or not isinstance(r, int) or not isinstance(c, int)
+            or not (0 <= r < 10 and 0 <= c < 9)
+        ):
+            return []
+        if self.game_over:
+            return []
         piece = self.board[r][c]
         if not piece or self.get_piece_color(piece) != self.current_turn:
             return []
+        pseudo = self._gen_piece_pseudo_moves(self.board, r, c, self.current_turn == RED)
         legal = []
-        for r1, c1, tr, tc in self.get_board_valid_moves(self.board, self.current_turn):
-            if r1 == r and c1 == c:
+        for r1, c1, tr, tc in pseudo:
+            captured = self.board[tr][tc]
+            self.board[tr][tc] = piece
+            self.board[r1][c1] = None
+            if not self.is_king_in_check(self.current_turn, self.board, include_facing=True):
                 legal.append({'r': tr, 'c': tc})
+            self.board[r1][c1] = piece
+            self.board[tr][tc] = captured
         return legal
 
     def declare_draw(self, reason='agreement'):
@@ -698,10 +855,14 @@ class XiangqiEngine:
         self.game_over = True
         self.winner = 'draw'
         self.end_reason = reason
+        self.draw_offer_from = None
+        self.last_tick_ts = None
         return True
 
     def make_move(self, r1, c1, r2, c2):
         if self.game_over:
+            return False
+        if not (0 <= r1 < 10 and 0 <= c1 < 9 and 0 <= r2 < 10 and 0 <= c2 < 9):
             return False
         piece = self.board[r1][c1]
         if not piece or self.get_piece_color(piece) != self.current_turn:
@@ -734,6 +895,7 @@ class XiangqiEngine:
             'halfmove_clock': self.halfmove_clock,
             'position_counts': dict(self._position_counts),
             'check_history': list(self._check_history),
+            'position_history': list(self._position_history),
         })
 
         move_desc = self.format_move(piece, r1, c1, r2, c2, target)
@@ -761,6 +923,7 @@ class XiangqiEngine:
 
         key = board_key(self.board, self.current_turn)
         self._position_counts[key] = self._position_counts.get(key, 0) + 1
+        self._position_history.append((key, mover_color, gave_check))
 
         self.snapshots.append(self._make_public_snapshot())
 
@@ -769,10 +932,17 @@ class XiangqiEngine:
             self.winner = mover_color
             self.end_reason = 'checkmate' if gave_check else 'stalemate'
         elif self._position_counts[key] >= 3:
-            red_recent = [chk for col, chk in self._check_history[-6:] if col == RED]
-            blk_recent = [chk for col, chk in self._check_history[-6:] if col == BLACK]
-            red_perpetual = len(red_recent) >= 3 and all(red_recent[-3:])
-            blk_perpetual = len(blk_recent) >= 3 and all(blk_recent[-3:])
+            # Inspect the exact repeating cycle between the previous occurrence of `key` and now
+            prev_idx = -1
+            for idx in range(len(self._position_history) - 2, -1, -1):
+                if self._position_history[idx][0] == key:
+                    prev_idx = idx
+                    break
+            cycle = self._position_history[prev_idx + 1:]
+            red_cycle = [chk for _, col, chk in cycle if col == RED]
+            blk_cycle = [chk for _, col, chk in cycle if col == BLACK]
+            red_perpetual = bool(red_cycle) and all(red_cycle)
+            blk_perpetual = bool(blk_cycle) and all(blk_cycle)
             if red_perpetual and not blk_perpetual:
                 self.game_over = True
                 self.winner = BLACK
@@ -790,6 +960,50 @@ class XiangqiEngine:
             self.winner = 'draw'
             self.end_reason = 'sixty_move'
 
+        return True
+
+    def export_persistent_state(self):
+        """Compact lossless state payload for persisting online rooms in the DB."""
+        return {
+            'move_coords': [list(m) for m in self._move_coords],
+            'timers': {RED: int(self.timers.get(RED, 900)), BLACK: int(self.timers.get(BLACK, 900))},
+            'last_tick_ts': self.last_tick_ts,
+            'game_over': self.game_over,
+            'winner': self.winner,
+            'end_reason': self.end_reason,
+            'draw_offer_from': self.draw_offer_from,
+        }
+
+    def load_persistent_state(self, data):
+        """Rebuild full engine history, snapshots, captured trays, and clocks from persisted state."""
+        if not isinstance(data, dict):
+            return False
+        coords = data.get('move_coords')
+        if not isinstance(coords, list):
+            return False
+
+        fresh = XiangqiEngine()
+        for move in coords:
+            if not isinstance(move, (list, tuple)) or len(move) != 4:
+                return False
+            if not fresh.make_move(int(move[0]), int(move[1]), int(move[2]), int(move[3])):
+                return False
+
+        timers = data.get('timers')
+        if isinstance(timers, dict):
+            fresh.timers = {
+                RED: max(0, int(timers.get(RED, 900))),
+                BLACK: max(0, int(timers.get(BLACK, 900))),
+            }
+        fresh.last_tick_ts = data.get('last_tick_ts')
+        fresh.draw_offer_from = data.get('draw_offer_from')
+        if data.get('game_over'):
+            fresh.game_over = True
+            fresh.winner = data.get('winner')
+            fresh.end_reason = data.get('end_reason')
+            fresh.last_tick_ts = None
+
+        self.__dict__.update(fresh.__dict__)
         return True
 
     def undo_move(self, steps=1):
@@ -815,6 +1029,7 @@ class XiangqiEngine:
             self.halfmove_clock = snapshot['halfmove_clock']
             self._position_counts = snapshot['position_counts']
             self._check_history = snapshot['check_history']
+            self._position_history = snapshot['position_history']
             self.draw_offer_from = None
             return True
         return False
@@ -836,15 +1051,6 @@ class XiangqiEngine:
     def get_all_valid_moves(self, color):
         return self.get_board_valid_moves(self.board, color)
 
-    def get_threats(self, color):
-        threats = []
-        enemy_color = RED if color == BLACK else BLACK
-        for m in self.get_all_valid_moves(enemy_color):
-            target = self.board[m[2]][m[3]]
-            if target and self.get_piece_color(target) == color:
-                threats.append({'r': m[2], 'c': m[3]})
-        return threats
-
     def evaluate_board(self, board):
         score = 0
         psq = PIECE_SQ_SCORE
@@ -858,7 +1064,41 @@ class XiangqiEngine:
 
     # --- Fast Negamax Search with Incremental Eval, Zobrist TT, NMP, Killers & Quiescence ---
 
-    def _order_moves(self, board, moves, tt_move=None, ply=0):
+    @staticmethod
+    def _score_to_tt(score, ply):
+        if score > MATE_THRESHOLD:
+            return score + ply
+        if score < -MATE_THRESHOLD:
+            return score - ply
+        return score
+
+    @staticmethod
+    def _score_from_tt(score, ply):
+        if score > MATE_THRESHOLD:
+            return score - ply
+        if score < -MATE_THRESHOLD:
+            return score + ply
+        return score
+
+    @staticmethod
+    def _has_major_piece(board, is_red):
+        majors = ('R', 'C', 'N') if is_red else ('r', 'c', 'n')
+        for row in board:
+            for p in row:
+                if p in majors:
+                    return True
+        return False
+
+    def _check_time_and_yield(self):
+        if (self._nodes & 511) == 0:
+            if time.perf_counter() > self._deadline:
+                self._timed_out = True
+                return True
+            if _gevent is not None and (self._nodes & 2047) == 0:
+                _gevent.sleep(0)
+        return False
+
+    def _order_moves(self, board, moves, is_red, tt_move=None, ply=0):
         vals = BASE_VALUES
         k1, k2 = self._killers[ply] if ply < 32 else (None, None)
 
@@ -873,65 +1113,68 @@ class XiangqiEngine:
                 return 90000
             if m == k2:
                 return 80000
-            # Slight positional delta tie-breaker for quiet moves
+            # Signed positional delta tie-breaker for quiet moves
             p = board[m[0]][m[1]]
             psq_p = PIECE_SQ_SCORE[p]
-            return abs(psq_p[m[2]][m[3]] - psq_p[m[0]][m[1]])
+            delta = psq_p[m[2]][m[3]] - psq_p[m[0]][m[1]]
+            return delta if is_red else -delta
 
         moves.sort(key=score_move, reverse=True)
 
-    def _quiescence(self, board, alpha, beta, is_red, score_red, qdepth):
+    def _quiescence(self, board, alpha, beta, is_red, score_red, qdepth, ply):
         self._nodes += 1
-        if (self._nodes & 511) == 0 and time.perf_counter() > self._deadline:
-            self._timed_out = True
+        if self._check_time_and_yield():
             return 0
 
-        stand_pat = score_red if is_red else -score_red
-        if stand_pat >= beta:
-            return beta
-        if stand_pat > alpha:
-            alpha = stand_pat
-        if qdepth <= 0:
-            return stand_pat
-
-        # Delta pruning margin (if even capturing a Chariot can't lift us to alpha, prune)
-        if stand_pat + 950 < alpha:
-            return alpha
-
-        captures = self._gen_pseudo_moves(board, is_red, captures_only=True)
-        if not captures:
-            return stand_pat
-
-        vals = BASE_VALUES
-        captures.sort(
-            key=lambda m: vals[board[m[2]][m[3]].lower()] * 10 - vals[board[m[0]][m[1]].lower()],
-            reverse=True,
-        )
-
         color = RED if is_red else BLACK
-        psq = PIECE_SQ_SCORE
+        in_check = self.is_king_in_check(color, board)
+        stand_pat = score_red if is_red else -score_red
 
-        for r1, c1, r2, c2 in captures:
+        if not in_check:
+            if stand_pat >= beta:
+                return beta
+            if stand_pat > alpha:
+                alpha = stand_pat
+            if qdepth <= 0:
+                return stand_pat
+            # Delta pruning margin (if even capturing a Chariot can't lift us to alpha, prune)
+            if stand_pat + 950 < alpha:
+                return alpha
+            candidates = self._gen_pseudo_moves(board, is_red, captures_only=True)
+            if not candidates:
+                return stand_pat
+            vals = BASE_VALUES
+            candidates.sort(
+                key=lambda m: vals[board[m[2]][m[3]].lower()] * 10 - vals[board[m[0]][m[1]].lower()],
+                reverse=True,
+            )
+        else:
+            # Never stand pat while in check: search legal evasions to avoid missing mates
+            candidates = self._gen_pseudo_moves(board, is_red, captures_only=False)
+            self._order_moves(board, candidates, is_red, tt_move=None, ply=ply)
+
+        psq = PIECE_SQ_SCORE
+        legal_count = 0
+
+        for r1, c1, r2, c2 in candidates:
             piece = board[r1][c1]
             captured = board[r2][c2]
-            if captured is None:
+            if not in_check and captured is None:
                 continue
-
-            # Capturing the enemy General wins immediately
-            if captured == 'k' or captured == 'K':
-                return MATE_SCORE
 
             board[r2][c2] = piece
             board[r1][c1] = None
 
             if not self.is_king_in_check(color, board, include_facing=True):
-                next_score_red = (
-                    score_red
-                    + psq[piece][r2][c2]
-                    - psq[piece][r1][c1]
-                    - psq[captured][r2][c2]
-                )
-                val = -self._quiescence(board, -beta, -alpha, not is_red, next_score_red, qdepth - 1)
+                legal_count += 1
+                if in_check and qdepth <= 0:
+                    board[r1][c1] = piece
+                    board[r2][c2] = captured
+                    return stand_pat
+                next_score_red = score_red + psq[piece][r2][c2] - psq[piece][r1][c1]
+                if captured is not None:
+                    next_score_red -= psq[captured][r2][c2]
+                val = -self._quiescence(board, -beta, -alpha, not is_red, next_score_red, qdepth - 1, ply + 1)
             else:
                 val = None
 
@@ -947,12 +1190,14 @@ class XiangqiEngine:
             if val > alpha:
                 alpha = val
 
+        if in_check and legal_count == 0:
+            return -MATE_SCORE + ply
+
         return alpha
 
     def _negamax(self, board, depth, alpha, beta, is_red, score_red, zhash, ply, allow_null=True):
         self._nodes += 1
-        if (self._nodes & 511) == 0 and time.perf_counter() > self._deadline:
-            self._timed_out = True
+        if self._check_time_and_yield():
             return 0
 
         color = RED if is_red else BLACK
@@ -963,13 +1208,14 @@ class XiangqiEngine:
             depth = 1
 
         if depth <= 0:
-            return self._quiescence(board, alpha, beta, is_red, score_red, 4)
+            return self._quiescence(board, alpha, beta, is_red, score_red, 4, ply)
 
         orig_alpha = alpha
         tt_entry = self._tt.get(zhash)
         tt_move = None
         if tt_entry is not None:
-            tt_depth, tt_flag, tt_val, tt_move = tt_entry
+            tt_depth, tt_flag, raw_tt_val, tt_move = tt_entry
+            tt_val = self._score_from_tt(raw_tt_val, ply)
             if tt_depth >= depth:
                 if tt_flag == TT_EXACT:
                     return tt_val
@@ -980,8 +1226,8 @@ class XiangqiEngine:
                 if alpha >= beta:
                     return tt_val
 
-        # Null-Move Pruning (safe when depth >= 3, not in check, and non-trivial material)
-        if allow_null and depth >= 3 and not in_check and ply > 0:
+        # Null-Move Pruning (safe when depth >= 3, not in check, and side has a major piece)
+        if allow_null and depth >= 3 and not in_check and ply > 0 and self._has_major_piece(board, is_red):
             val = -self._negamax(
                 board, depth - 3, -beta, -beta + 1,
                 not is_red, score_red, zhash ^ ZOBRIST_BLACK, ply + 1, allow_null=False
@@ -992,7 +1238,7 @@ class XiangqiEngine:
                 return beta
 
         moves = self._gen_pseudo_moves(board, is_red, captures_only=False)
-        self._order_moves(board, moves, tt_move=tt_move, ply=ply)
+        self._order_moves(board, moves, is_red, tt_move=tt_move, ply=ply)
 
         psq = PIECE_SQ_SCORE
         zob = ZOBRIST
@@ -1060,7 +1306,7 @@ class XiangqiEngine:
 
         if len(self._tt) > 120000:
             self._tt.clear()
-        self._tt[zhash] = (depth, flag, best_val, best_move)
+        self._tt[zhash] = (depth, flag, self._score_to_tt(best_val, ply), best_move)
         return best_val
 
     def get_best_move(self, level='medium', color=None):
@@ -1111,6 +1357,7 @@ class XiangqiEngine:
         self._timed_out = False
         self._deadline = time.perf_counter() + 0.85
         self._killers = [[None, None] for _ in range(32)]
+        self._tt.clear()
 
         root_score_red = self.evaluate_board(work_board)
         root_hash = compute_zobrist(work_board, side)
@@ -1126,7 +1373,7 @@ class XiangqiEngine:
             if target_depth > 2 and time.perf_counter() > self._deadline:
                 break
 
-            self._order_moves(work_board, moves, tt_move=pv_move, ply=0)
+            self._order_moves(work_board, moves, is_red, tt_move=pv_move, ply=0)
             alpha = -INF
             beta = INF
             depth_best_val = -INF

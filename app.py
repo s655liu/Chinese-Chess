@@ -1,11 +1,14 @@
 from flask import Flask, request, jsonify, render_template, redirect, url_for, session
 from flask_socketio import SocketIO, join_room, emit
 from flask_login import LoginManager, login_user, logout_user, login_required, current_user
+from sqlalchemy import func, inspect, text
+from sqlalchemy.exc import IntegrityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from models import db, User, Game, bcrypt
 from engine.xiangqi_engine import XiangqiEngine, RED, BLACK
 from matchmaking import Matchmaker
 from collections import defaultdict, deque
+from urllib.parse import urlparse
 import importlib.util
 import os
 import json
@@ -46,14 +49,16 @@ app.config['SESSION_COOKIE_SECURE'] = _is_prod
 app.config['REMEMBER_COOKIE_HTTPONLY'] = True
 app.config['REMEMBER_COOKIE_SAMESITE'] = 'Lax'
 app.config['REMEMBER_COOKIE_SECURE'] = _is_prod
+app.config['CSRF_ENABLED'] = True
 
 _proxy_hops = int(os.environ.get('TRUST_PROXY_HOPS', '1' if _is_prod else '0'))
 if _proxy_hops > 0:
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxy_hops, x_proto=_proxy_hops, x_host=_proxy_hops)
+
 _raw_db_url = os.environ.get('DATABASE_URL', '').strip()
-if not _raw_db_url or '[YOUR-DATABASE-PASSWORD]' in _raw_db_url:
-    if '[YOUR-DATABASE-PASSWORD]' in _raw_db_url:
-        print("Note: Replace [YOUR-DATABASE-PASSWORD] in .env to enable Supabase PostgreSQL (using SQLite for now).", flush=True)
+if not _raw_db_url or '[YOUR-DATABASE-PASSWORD]' in _raw_db_url or '[YOUR-PROJECT-REF]' in _raw_db_url:
+    if '[YOUR-DATABASE-PASSWORD]' in _raw_db_url or '[YOUR-PROJECT-REF]' in _raw_db_url:
+        print("Note: Replace placeholders in .env to enable PostgreSQL (using SQLite for now).", flush=True)
     _db_url = 'sqlite:///xiangqi.db'
 else:
     _db_url = _raw_db_url
@@ -83,11 +88,36 @@ login_manager.login_view = 'login'
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(User, int(user_id))
+    try:
+        return db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None
+
+
+def _ensure_schema_upgrades():
+    """Safely add new columns/indexes to existing SQLite or PostgreSQL databases."""
+    inspector = inspect(db.engine)
+    if inspector.has_table('user'):
+        user_cols = {col['name'] for col in inspector.get_columns('user')}
+        if 'draws' not in user_cols:
+            db.session.execute(text('ALTER TABLE "user" ADD COLUMN draws INTEGER DEFAULT 0'))
+            db.session.commit()
+    if inspector.has_table('game'):
+        game_cols = {col['name'] for col in inspector.get_columns('game')}
+        if 'engine_state' not in game_cols:
+            db.session.execute(text('ALTER TABLE game ADD COLUMN engine_state TEXT'))
+            db.session.commit()
+        existing_idx = {idx['name'] for idx in inspector.get_indexes('game')}
+        for col in ('red_player_id', 'black_player_id', 'winner_id'):
+            idx_name = f'ix_game_{col}'
+            if idx_name not in existing_idx:
+                db.session.execute(text(f'CREATE INDEX IF NOT EXISTS {idx_name} ON game ({col})'))
+        db.session.commit()
 
 
 with app.app_context():
     db.create_all()
+    _ensure_schema_upgrades()
 
 # Active engines + TTL eviction for guest sessions & finished rooms + Quick Match queue
 active_engines = {}
@@ -98,23 +128,84 @@ _guest_last_seen = {}
 GUEST_TTL_SECONDS = 7200  # 2 hours
 matchmaker = Matchmaker()
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_\u4e00-\u9fff -]{2,30}$')
+EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]{2,}$')
 
-# Sliding-window in-memory rate limiter for auth endpoints
+# Bounded sliding-window in-memory rate limiter
 _rate_buckets = defaultdict(deque)
-RATE_LIMIT_MAX = 20
-RATE_LIMIT_WINDOW = 60.0
+RATE_LIMITS = {
+    'login': (20, 60.0),
+    'register': (10, 60.0),
+    'ai': (40, 60.0),
+}
+RATE_BUCKET_MAX_KEYS = 1000
+
+
+def get_csrf_token():
+    token = session.get('csrf_token')
+    if not token:
+        token = secrets.token_hex(32)
+        session['csrf_token'] = token
+    return token
+
+
+@app.context_processor
+def inject_csrf():
+    return {'csrf_token': get_csrf_token}
+
+
+def _origin_matches_host(header_val):
+    if not header_val:
+        return True
+    parsed = urlparse(header_val)
+    if not parsed.netloc:
+        return False
+    expected = urlparse(request.host_url).netloc
+    return parsed.netloc.lower() == expected.lower()
+
+
+@app.before_request
+def enforce_csrf():
+    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        return None
+    if not app.config.get('CSRF_ENABLED', True):
+        return None
+
+    # Block cross-origin browser requests first
+    origin = request.headers.get('Origin')
+    referer = request.headers.get('Referer')
+    if origin and not _origin_matches_host(origin):
+        return jsonify({'error': 'Cross-origin request rejected.'}), 403
+    if not origin and referer and not _origin_matches_host(referer):
+        return jsonify({'error': 'Cross-origin request rejected.'}), 403
+
+    expected = session.get('csrf_token')
+    provided = request.headers.get('X-CSRF-Token') or request.form.get('csrf_token')
+    if not expected or not provided or not secrets.compare_digest(str(expected), str(provided)):
+        return jsonify({'error': 'Invalid or missing CSRF token. Refresh the page and try again.'}), 403
+    return None
 
 
 def is_rate_limited(bucket_name):
-    if app.config.get('TESTING'):
+    if app.config.get('TESTING') and not app.config.get('ENFORCE_RATE_LIMITS_IN_TESTS'):
         return False
+    max_reqs, window = RATE_LIMITS.get(bucket_name, (20, 60.0))
     ip = (request.remote_addr or 'local').strip()
     key = f"{bucket_name}:{ip}"
     now = time.time()
+
+    # Periodically prune expired keys to keep memory bounded
+    if len(_rate_buckets) > RATE_BUCKET_MAX_KEYS:
+        stale_keys = [
+            k for k, dq in list(_rate_buckets.items())
+            if not dq or (now - dq[-1]) > 120.0
+        ]
+        for k in stale_keys:
+            _rate_buckets.pop(k, None)
+
     q = _rate_buckets[key]
-    while q and now - q[0] > RATE_LIMIT_WINDOW:
+    while q and now - q[0] > window:
         q.popleft()
-    if len(q) >= RATE_LIMIT_MAX:
+    if len(q) >= max_reqs:
         return True
     q.append(now)
     return False
@@ -124,7 +215,7 @@ def _evict_stale_guests():
     if len(guest_engines) <= 50:
         return
     cutoff = time.time() - GUEST_TTL_SECONDS
-    stale = [gid for gid, ts in _guest_last_seen.items() if ts < cutoff]
+    stale = [gid for gid, ts in list(_guest_last_seen.items()) if ts < cutoff]
     for gid in stale:
         guest_engines.pop(gid, None)
         _guest_last_seen.pop(gid, None)
@@ -141,6 +232,18 @@ def _evict_stale_rooms():
     for rid in stale:
         active_engines.pop(rid, None)
         _active_last_seen.pop(rid, None)
+
+
+def _register_active_engine(room_id, engine):
+    active_engines[room_id] = engine
+    _active_last_seen[room_id] = time.time()
+
+
+def _persist_game_state(game, engine):
+    game.set_board(engine.board)
+    game.current_turn = engine.current_turn
+    game.history = json.dumps(engine.history)
+    game.engine_state = json.dumps(engine.export_persistent_state())
 
 
 def get_engine(game_id):
@@ -162,17 +265,26 @@ def get_engine(game_id):
         if not game:
             return None
         engine = XiangqiEngine()
-        engine.board = game.get_board()
-        engine.current_turn = game.current_turn
-        engine.history = json.loads(game.history or '[]')
-        engine.game_over = not game.is_active
-        if game.winner_id:
-            if game.winner_id == game.red_player_id:
-                engine.winner = RED
-            elif game.winner_id == game.black_player_id:
-                engine.winner = BLACK
-        engine.snapshots = [engine._make_public_snapshot()]
-        active_engines[game_id] = engine
+        restored = False
+        if game.engine_state:
+            try:
+                restored = engine.load_persistent_state(json.loads(game.engine_state))
+            except (ValueError, TypeError):
+                restored = False
+        if not restored:
+            engine.board = game.get_board()
+            engine.current_turn = game.current_turn
+            engine.history = json.loads(game.history or '[]')
+            engine.game_over = not game.is_active
+            if game.winner_id:
+                if game.winner_id == game.red_player_id:
+                    engine.winner = RED
+                elif game.winner_id == game.black_player_id:
+                    engine.winner = BLACK
+            elif not game.is_active:
+                engine.winner = 'draw'
+            engine.snapshots = [engine._make_public_snapshot()]
+        _register_active_engine(game_id, engine)
     _active_last_seen[game_id] = time.time()
     return active_engines[game_id]
 
@@ -208,22 +320,22 @@ def finalize_online_game(game, engine):
         exp_red = 1.0 / (1.0 + 10.0 ** ((black_user.rating - red_user.rating) / 400.0))
         if engine.winner == RED:
             score_red = 1.0
-            red_user.wins += 1
-            black_user.losses += 1
+            red_user.wins = (red_user.wins or 0) + 1
+            black_user.losses = (black_user.losses or 0) + 1
         elif engine.winner == BLACK:
             score_red = 0.0
-            black_user.wins += 1
-            red_user.losses += 1
+            black_user.wins = (black_user.wins or 0) + 1
+            red_user.losses = (red_user.losses or 0) + 1
         else:
             score_red = 0.5
+            red_user.draws = (red_user.draws or 0) + 1
+            black_user.draws = (black_user.draws or 0) + 1
 
         delta = round(k * (score_red - exp_red))
         red_user.rating = max(100, red_user.rating + delta)
         black_user.rating = max(100, black_user.rating - delta)
 
-    game.set_board(engine.board)
-    game.current_turn = engine.current_turn
-    game.history = json.dumps(engine.history)
+    _persist_game_state(game, engine)
     db.session.commit()
 
 
@@ -279,10 +391,10 @@ def register():
 
             if not USERNAME_RE.match(username):
                 return jsonify({'error': 'Username must be 2–30 characters (letters, numbers, spaces, _ or -).'}), 400
-            if not email or '@' not in email or len(email) > 120:
+            if not email or len(email) > 120 or not EMAIL_RE.match(email):
                 return jsonify({'error': 'Please enter a valid email address.'}), 400
 
-            if User.query.filter_by(username=username).first():
+            if User.query.filter(func.lower(User.username) == username.lower()).first():
                 return jsonify({'error': 'That username is already taken.'}), 400
             if User.query.filter_by(email=email).first():
                 return jsonify({'error': 'That email address is already registered.'}), 400
@@ -296,7 +408,11 @@ def register():
             db.session.add(user)
             db.session.commit()
             return jsonify({'success': 'Registered successfully'})
+        except IntegrityError:
+            db.session.rollback()
+            return jsonify({'error': 'That username or email is already registered.'}), 400
         except Exception as e:
+            db.session.rollback()
             print(f"Registration Error: {e}")
             return jsonify({'error': 'Could not create your account right now. Please try again.'}), 500
 
@@ -311,15 +427,19 @@ def login():
         data = request.get_json(silent=True) or {}
         username = (data.get('username') or '').strip()
         password = data.get('password') or ''
-        user = User.query.filter_by(username=username).first()
+        user = User.query.filter(func.lower(User.username) == username.lower()).first() if username else None
         if user and user.check_password(password):
             login_user(user, remember=bool(data.get('remember', False)))
+            # Rotate CSRF token on authentication state change
+            session['csrf_token'] = secrets.token_hex(32)
             return jsonify({
                 'success': True,
                 'username': user.username,
                 'rating': user.rating,
-                'wins': user.wins,
-                'losses': user.losses,
+                'wins': user.wins or 0,
+                'losses': user.losses or 0,
+                'draws': user.draws or 0,
+                'csrf_token': session['csrf_token'],
             })
         return jsonify({'success': False, 'error': 'Incorrect username or password.'}), 401
     return redirect(url_for('index', showAuth=1))
@@ -327,15 +447,18 @@ def login():
 
 @app.route('/api/check_auth')
 def check_auth():
+    token = get_csrf_token()
     if current_user.is_authenticated:
         return jsonify({
             'authenticated': True,
             'username': current_user.username,
             'rating': current_user.rating,
-            'wins': current_user.wins,
-            'losses': current_user.losses,
+            'wins': current_user.wins or 0,
+            'losses': current_user.losses or 0,
+            'draws': current_user.draws or 0,
+            'csrf_token': token,
         })
-    return jsonify({'authenticated': False})
+    return jsonify({'authenticated': False, 'csrf_token': token})
 
 
 @app.route('/api/profile')
@@ -350,11 +473,21 @@ def get_profile():
         .all()
     )
 
+    opp_ids = {
+        (g.black_player_id if g.red_player_id == current_user.id else g.red_player_id)
+        for g in recent_games
+    }
+    opp_ids.discard(None)
+    opponents = (
+        {u.id: u for u in User.query.filter(User.id.in_(opp_ids)).all()}
+        if opp_ids else {}
+    )
+
     items = []
     for g in recent_games:
         role = RED if g.red_player_id == current_user.id else BLACK
         opp_id = g.black_player_id if role == RED else g.red_player_id
-        opp = db.session.get(User, opp_id) if opp_id else None
+        opp = opponents.get(opp_id) if opp_id else None
         moves = json.loads(g.history or '[]')
         if g.is_active:
             result = 'In Progress'
@@ -378,18 +511,20 @@ def get_profile():
     return jsonify({
         'username': current_user.username,
         'rating': current_user.rating,
-        'wins': current_user.wins,
-        'losses': current_user.losses,
+        'wins': current_user.wins or 0,
+        'losses': current_user.losses or 0,
+        'draws': current_user.draws or 0,
         'games': items,
     })
 
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
 @login_required
 def logout():
     matchmaker.leave_queue(current_user.id)
     logout_user()
-    return redirect(url_for('index'))
+    session['csrf_token'] = secrets.token_hex(32)
+    return jsonify({'success': True, 'csrf_token': session['csrf_token']})
 
 
 # --- Multiplayer & Quick Match Routes ---
@@ -403,11 +538,13 @@ def create_game():
         room_id=room_id,
         red_player_id=current_user.id,
         board_state=json.dumps(engine.board),
+        history=json.dumps(engine.history),
+        engine_state=json.dumps(engine.export_persistent_state()),
         current_turn=engine.current_turn,
     )
     db.session.add(game)
     db.session.commit()
-    active_engines[room_id] = engine
+    _register_active_engine(room_id, engine)
     return jsonify({'room_id': room_id})
 
 
@@ -424,8 +561,15 @@ def join_game(room_id):
     elif game.black_player_id == current_user.id:
         role = BLACK
     elif not game.black_player_id:
-        game.black_player_id = current_user.id
+        updated = (
+            db.session.query(Game)
+            .filter(Game.id == game.id, Game.black_player_id.is_(None))
+            .update({Game.black_player_id: current_user.id}, synchronize_session='fetch')
+        )
         db.session.commit()
+        if updated == 0:
+            return jsonify({'error': 'This room is already full.'}), 403
+        db.session.refresh(game)
         role = BLACK
     else:
         return jsonify({'error': 'This room is already full.'}), 403
@@ -434,6 +578,8 @@ def join_game(room_id):
     if engine and game.red_player_id and game.black_player_id and game.is_active:
         if engine.last_tick_ts is None:
             engine.last_tick_ts = time.time()
+            _persist_game_state(game, engine)
+            db.session.commit()
 
     return jsonify({
         'success': True,
@@ -457,14 +603,19 @@ def join_matchmaking():
             red_player_id=p1['id'],
             black_player_id=p2['id'],
             board_state=json.dumps(engine.board),
+            history=json.dumps(engine.history),
+            engine_state=json.dumps(engine.export_persistent_state()),
             current_turn=engine.current_turn,
         )
         db.session.add(game)
         db.session.commit()
-        active_engines[room_id] = engine
+        _register_active_engine(room_id, engine)
 
-        socketio.emit('match_found', {'room_id': room_id, 'role': RED}, room=f"user_{p1['id']}")
-        socketio.emit('match_found', {'room_id': room_id, 'role': BLACK}, room=f"user_{p2['id']}")
+        # Notify the waiting opponent via socket; the caller gets the match in this HTTP response
+        if p1['id'] != current_user.id:
+            socketio.emit('match_found', {'room_id': room_id, 'role': RED}, room=f"user_{p1['id']}")
+        if p2['id'] != current_user.id:
+            socketio.emit('match_found', {'room_id': room_id, 'role': BLACK}, room=f"user_{p2['id']}")
 
         my_role = RED if current_user.id == p1['id'] else BLACK
         return jsonify({'matched': True, 'room_id': room_id, 'role': my_role})
@@ -483,9 +634,25 @@ def leave_matchmaking():
 def get_valid_moves():
     data = request.get_json(silent=True) or {}
     room_id = data.get('room')
-    r, c = data.get('r'), data.get('c')
+    raw_r, raw_c = data.get('r'), data.get('c')
+    if isinstance(raw_r, bool) or isinstance(raw_c, bool):
+        return jsonify({'error': 'Invalid coordinates.'}), 400
+    try:
+        r, c = int(raw_r), int(raw_c)
+    except (TypeError, ValueError):
+        return jsonify({'error': 'Invalid coordinates.'}), 400
+    if not (0 <= r < 10 and 0 <= c < 9):
+        return jsonify({'error': 'Coordinates out of bounds.'}), 400
+
+    if room_id != 'guest':
+        if not current_user.is_authenticated:
+            return jsonify({'error': 'Sign in required.'}), 401
+        game = Game.query.filter_by(room_id=room_id).first()
+        if not game or get_player_role(game, current_user.id) is None:
+            return jsonify({'error': 'Unauthorized room access.'}), 403
+
     engine = get_engine(room_id)
-    if not engine or r is None or c is None:
+    if not engine:
         return jsonify([])
 
     return jsonify(engine.get_valid_moves_for_piece(r, c))
@@ -515,8 +682,12 @@ def guest_move():
 
 @app.route('/api/guest/ai_move', methods=['POST'])
 def guest_ai_move():
+    if is_rate_limited('ai'):
+        return jsonify({'success': False, 'error': 'Too many engine requests. Please wait a moment.'}), 429
     data = request.get_json(silent=True) or {}
     level = data.get('level', 'medium')
+    if level not in ('easy', 'medium', 'hard'):
+        level = 'medium'
     engine = get_engine('guest')
     success = engine.ai_move(level)
     state = engine.to_state_dict()
@@ -527,8 +698,12 @@ def guest_ai_move():
 @app.route('/api/guest/hint', methods=['POST'])
 def guest_hint():
     """Read-only hint computation — never mutates the live board."""
+    if is_rate_limited('ai'):
+        return jsonify({'hint': None, 'error': 'Too many hint requests. Please wait a moment.'}), 429
     data = request.get_json(silent=True) or {}
     level = data.get('level', 'hard')
+    if level not in ('easy', 'medium', 'hard'):
+        level = 'hard'
     engine = get_engine('guest')
     move = engine.get_best_move(level=level, color=engine.current_turn)
     if not move:
@@ -626,12 +801,16 @@ def on_disconnect():
 
 @socketio.on('check_timeout')
 def on_check_timeout(data):
+    if not current_user.is_authenticated:
+        return
     room = (data or {}).get('room')
     if not room:
         return
     game = Game.query.filter_by(room_id=room).first()
     engine = get_engine(room)
     if not game or not engine or not game.is_active:
+        return
+    if get_player_role(game, current_user.id) is None:
         return
     both_joined = bool(game.red_player_id and game.black_player_id)
     engine.sync_clock(active=both_joined)
@@ -642,6 +821,9 @@ def on_check_timeout(data):
 
 @socketio.on('join')
 def on_join(data):
+    if not current_user.is_authenticated:
+        emit('error_msg', {'error': 'Sign in required to join online rooms.'})
+        return
     room = (data or {}).get('room')
     if not room:
         return
@@ -649,6 +831,9 @@ def on_join(data):
     engine = get_engine(room)
     if not game or not engine:
         emit('error_msg', {'error': 'Room not found.'})
+        return
+    if get_player_role(game, current_user.id) is None:
+        emit('error_msg', {'error': 'You are not authorized to join this room.'})
         return
 
     join_room(room)
@@ -696,9 +881,7 @@ def on_move(data):
         if engine.game_over:
             finalize_online_game(game, engine)
         else:
-            game.set_board(engine.board)
-            game.current_turn = engine.current_turn
-            game.history = json.dumps(engine.history)
+            _persist_game_state(game, engine)
             db.session.commit()
         emit('move_update', build_room_payload(game, engine), room=room)
 
@@ -731,6 +914,8 @@ def on_offer_draw(data):
         return
 
     engine.draw_offer_from = role
+    _persist_game_state(game, engine)
+    db.session.commit()
     emit('room_sync', build_room_payload(game, engine), room=room)
 
 
@@ -754,6 +939,8 @@ def on_respond_draw(data):
         finalize_online_game(game, engine)
         emit('move_update', build_room_payload(game, engine), room=room)
     else:
+        _persist_game_state(game, engine)
+        db.session.commit()
         emit('room_sync', build_room_payload(game, engine), room=room)
 
 

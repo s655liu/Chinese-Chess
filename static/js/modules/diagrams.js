@@ -132,6 +132,8 @@ export function renderHeroBoard(container) {
 
 /* --- Mini-board SVG renderer for Learn View --- */
 
+let _miniSvgIdSeq = 0;
+
 function buildMiniGridSvg({ cols, rows, riverAfter = null, palace = null, arrows = [], blocked = [], dots = [], pieces = [], labels = [] }) {
     const pad = 26;
     const cell = 44;
@@ -139,13 +141,16 @@ function buildMiniGridSvg({ cols, rows, riverAfter = null, palace = null, arrows
     const h = pad * 2 + (rows - 1) * cell;
     const px = (c) => pad + c * cell;
     const py = (r) => pad + r * cell;
+    const uid = ++_miniSvgIdSeq;
+    const okMarkerId = `m-arrow-ok-${uid}`;
+    const noMarkerId = `m-arrow-no-${uid}`;
 
     let svg = `<svg viewBox="0 0 ${w} ${h}" xmlns="${SVG_NS}">`;
     svg += `<defs>
-        <marker id="m-arrow-ok" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <marker id="${okMarkerId}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="${COLORS.jadeLight}" />
         </marker>
-        <marker id="m-arrow-no" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+        <marker id="${noMarkerId}" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
             <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="${COLORS.cinnabar}" />
         </marker>
     </defs>`;
@@ -182,12 +187,12 @@ function buildMiniGridSvg({ cols, rows, riverAfter = null, palace = null, arrows
 
     // Legal arrows
     arrows.forEach(([r1, c1, r2, c2]) => {
-        svg += `<line x1="${px(c1)}" y1="${py(r1)}" x2="${px(c2)}" y2="${py(r2)}" stroke="${COLORS.jadeLight}" stroke-width="2.2" marker-end="url(#m-arrow-ok)" opacity="0.9" />`;
+        svg += `<line x1="${px(c1)}" y1="${py(r1)}" x2="${px(c2)}" y2="${py(r2)}" stroke="${COLORS.jadeLight}" stroke-width="2.2" marker-end="url(#${okMarkerId})" opacity="0.9" />`;
     });
 
     // Blocked paths + X
     blocked.forEach(([r1, c1, r2, c2, xr, xc]) => {
-        svg += `<line x1="${px(c1)}" y1="${py(r1)}" x2="${px(c2)}" y2="${py(r2)}" stroke="${COLORS.cinnabar}" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#m-arrow-no)" opacity="0.9" />`;
+        svg += `<line x1="${px(c1)}" y1="${py(r1)}" x2="${px(c2)}" y2="${py(r2)}" stroke="${COLORS.cinnabar}" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#${noMarkerId})" opacity="0.9" />`;
         const mx = px(xc !== undefined ? xc : (c1 + c2) / 2);
         const my = py(xr !== undefined ? xr : (r1 + r2) / 2);
         svg += `<path d="M ${mx - 6} ${my - 6} L ${mx + 6} ${my + 6} M ${mx + 6} ${my - 6} L ${mx - 6} ${my + 6}" stroke="${COLORS.cinnabar}" stroke-width="2.6" stroke-linecap="round" />`;

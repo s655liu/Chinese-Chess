@@ -6,15 +6,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Xiangqi Pro | Chinese Chess</title>
     <meta name="description" content="Play Chinese Chess (Xiangqi) against an AI engine, in private online rooms, or locally on one screen—with interactive rules and tactical diagrams.">
-    <link rel="icon" type="image/png" href="static/images/favicon.png">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;600;700&family=Noto+Serif+TC:wght@700;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="static/css/base.css">
-    <link rel="stylesheet" href="static/css/dashboard.css">
-    <link rel="stylesheet" href="static/css/game.css">
-    <link rel="stylesheet" href="static/css/learn.css">
-    <link rel="stylesheet" href="static/css/overlays.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/game.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/learn.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/overlays.css') }}">
 </head>
 
 <body>
@@ -176,7 +177,7 @@
                             <button type="button" class="choice-chip btn-time-local" data-minutes="30"><span data-i18n="time30">30 min</span></button>
                         </div>
                     </div>
-                    <p style="color: var(--ash-stone); font-size: 0.875rem; margin-bottom: 20px;" data-i18n="localNote">
+                    <p class="local-setup-note" data-i18n="localNote">
                         Red and Black take turns on the same device. Use Flip Board at any time to orient the pieces.
                     </p>
                     <button type="button" id="btn-start-local" class="btn btn-primary btn-lg btn-block" data-i18n="startLocalMatch">Start Local Match</button>
@@ -202,6 +203,10 @@
                     <div class="profile-stat">
                         <span class="profile-stat-label" data-i18n="statWins">Wins</span>
                         <span id="profile-wins" class="profile-stat-value">0</span>
+                    </div>
+                    <div class="profile-stat">
+                        <span class="profile-stat-label" data-i18n="statDraws">Draws</span>
+                        <span id="profile-draws" class="profile-stat-value">0</span>
                     </div>
                     <div class="profile-stat">
                         <span class="profile-stat-label" data-i18n="statLosses">Losses</span>
@@ -240,7 +245,7 @@
                             <span id="display-username" class="user-name"></span>
                             <span id="display-rating" class="user-rating"></span>
                         </button>
-                        <a href="/logout" id="btn-logout" class="btn btn-ghost btn-sm" data-i18n="signOut">Sign Out</a>
+                        <button type="button" id="btn-logout" class="btn btn-ghost btn-sm" data-i18n="signOut">Sign Out</button>
                     </div>
                     <div id="guest-controls" class="guest-controls">
                         <button type="button" id="btn-header-signin" class="btn btn-ghost btn-sm btn-show-auth" data-i18n="signIn">Sign In</button>
@@ -298,7 +303,7 @@
                         </div>
                         <div class="board-wrapper">
                             <div class="xiangqi-board" id="board">
-                                <div class="board-inner" id="board-inner" role="grid" aria-label="Xiangqi 9 by 10 board">
+                                <div class="board-inner" id="board-inner" role="group" aria-label="Xiangqi 9 by 10 board">
                                     <div class="grid-layer"></div>
                                     <div class="hint-layer" id="hint-layer"></div>
                                     <div class="interaction-layer"></div>
@@ -529,8 +534,8 @@
         </main>
     </div>
 
-    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
-    <script type="module" src="static/js/main.js"></script>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js" integrity="sha384-mZLF4UVrpi/QTWPA7BjNPEnkIfRFn4ZEO3Qt/HFklTJBj/gBOV8G3HcKn4NfQblz" crossorigin="anonymous"></script>
+    <script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 
 </html>

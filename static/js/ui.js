@@ -1,5 +1,7 @@
 import { getSavedLang, saveLang, t, applyStaticTranslations } from './modules/i18n.js';
 import { initLearnDiagrams } from './modules/diagrams.js';
+import { postJson, setCsrfToken } from './modules/csrf.js';
+import { SoundEngine } from './modules/audio.js';
 
 const PIECE_NAMES = {
     K: '帥', k: '將',
@@ -66,6 +68,11 @@ class UI {
         this.currentView = 'dashboard';
         this.hasActiveGame = false;
         this._lastTimeoutPing = 0;
+        this.matchSeq = 0;
+        this._validMovesSeq = 0;
+        this._aiAbort = null;
+        this._lastFocusedEl = null;
+        this.sound = new SoundEngine(this.soundEnabled);
 
         this.gameState = {
             board: [],
@@ -99,7 +106,6 @@ class UI {
         this.initGameControlListeners();
         this.initGlobalKeyListeners();
         this.initDragListeners();
-        this.initAudio();
         this.startTimer();
         this.restoreSessionIfActive();
     }
@@ -174,17 +180,16 @@ class UI {
             }
         });
 
-        const logoutLink = document.getElementById('btn-logout');
-        if (logoutLink) {
-            logoutLink.classList.toggle('nav-locked', locked);
+        const logoutBtn = document.getElementById('btn-logout');
+        if (logoutBtn) {
+            logoutBtn.disabled = locked;
+            logoutBtn.classList.toggle('nav-locked', locked);
             if (locked) {
-                logoutLink.setAttribute('aria-disabled', 'true');
-                logoutLink.setAttribute('tabindex', '-1');
-                logoutLink.setAttribute('title', tip);
+                logoutBtn.setAttribute('aria-disabled', 'true');
+                logoutBtn.setAttribute('title', tip);
             } else {
-                logoutLink.removeAttribute('aria-disabled');
-                logoutLink.removeAttribute('tabindex');
-                logoutLink.removeAttribute('title');
+                logoutBtn.removeAttribute('aria-disabled');
+                logoutBtn.removeAttribute('title');
             }
         }
 
@@ -196,13 +201,23 @@ class UI {
         }
     }
 
+    abortPendingEngineCalls() {
+        this.matchSeq += 1;
+        this._validMovesSeq += 1;
+        if (this._aiAbort) {
+            this._aiAbort.abort();
+            this._aiAbort = null;
+        }
+    }
+
     async quitActiveMatch() {
         this.hideConfirmBars();
+        this.abortPendingEngineCalls();
 
         if (this.gameMode === 'multiplayer' && this.roomID) {
             this.socket?.emit('resign', { room: this.roomID });
         } else {
-            await fetch('/api/guest/reset', { method: 'POST' }).catch(() => {});
+            await postJson('/api/guest/reset').catch(() => {});
         }
 
         try {
@@ -337,47 +352,8 @@ class UI {
 
     /* --- Audio --- */
 
-    initAudio() {
-        const startAudio = async () => {
-            if (!this.audioCtx) {
-                this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            }
-            if (this.audioCtx.state === 'suspended') {
-                await this.audioCtx.resume();
-            }
-            if (this.audioCtx.state === 'running') {
-                document.removeEventListener('click', startAudio);
-                document.removeEventListener('keydown', startAudio);
-            }
-        };
-        document.addEventListener('click', startAudio);
-        document.addEventListener('keydown', startAudio);
-    }
-
-    async playMoveSound(isCapture = false) {
-        if (!this.soundEnabled || !this.audioCtx) return;
-        try {
-            if (this.audioCtx.state === 'suspended') {
-                await this.audioCtx.resume();
-            }
-            const now = this.audioCtx.currentTime;
-            const osc = this.audioCtx.createOscillator();
-            const gain = this.audioCtx.createGain();
-
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(isCapture ? 260 : 195, now);
-            osc.frequency.exponentialRampToValueAtTime(isCapture ? 65 : 52, now + 0.09);
-
-            gain.gain.setValueAtTime(isCapture ? 0.5 : 0.38, now);
-            gain.gain.exponentialRampToValueAtTime(0.01, now + 0.11);
-
-            osc.connect(gain);
-            gain.connect(this.audioCtx.destination);
-            osc.start(now);
-            osc.stop(now + 0.11);
-        } catch {
-            // optional
-        }
+    playMoveSound(isCapture = false) {
+        this.sound.playMove(isCapture);
     }
 
     /* --- Auth & Profile --- */
@@ -394,6 +370,7 @@ class UI {
         try {
             const res = await fetch('/api/check_auth');
             const data = await res.json();
+            if (data.csrf_token) setCsrfToken(data.csrf_token);
             if (data.authenticated) {
                 this.isAuthenticated = true;
                 this.username = data.username;
@@ -455,13 +432,10 @@ class UI {
                 btn.textContent = this.tr('signingIn');
 
                 try {
-                    const res = await fetch('/login', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ username, password, remember }),
-                    });
+                    const res = await postJson('/login', { username, password, remember });
                     const data = await res.json();
                     if (res.ok && data.success) {
+                        if (data.csrf_token) setCsrfToken(data.csrf_token);
                         this.isAuthenticated = true;
                         this.username = data.username;
                         this.updateAuthUI(data.username, data.rating);
@@ -485,10 +459,23 @@ class UI {
             this.closeAllOverlays();
         });
 
-        document.getElementById('btn-logout')?.addEventListener('click', (e) => {
-            if (this.isMatchInPlay()) {
-                e.preventDefault();
+        document.getElementById('btn-logout')?.addEventListener('click', async () => {
+            if (this.isMatchInPlay()) return;
+            try {
+                const res = await postJson('/logout');
+                const data = await res.json().catch(() => ({}));
+                if (data.csrf_token) setCsrfToken(data.csrf_token);
+            } catch {
+                // fall through to clear local auth UI
             }
+            if (this.socket) {
+                this.socket.disconnect();
+                this.socket = null;
+            }
+            this.resetQueueUI();
+            this.isAuthenticated = false;
+            this.username = null;
+            this.updateAuthUI(null, null);
         });
 
         document.querySelectorAll('.btn-show-auth').forEach((btn) => {
@@ -514,6 +501,7 @@ class UI {
         const titleEl = document.getElementById('profile-modal-title');
         const ratingEl = document.getElementById('profile-rating');
         const winsEl = document.getElementById('profile-wins');
+        const drawsEl = document.getElementById('profile-draws');
         const lossesEl = document.getElementById('profile-losses');
 
         try {
@@ -523,8 +511,9 @@ class UI {
 
             if (titleEl) titleEl.textContent = data.username;
             if (ratingEl) ratingEl.textContent = String(data.rating);
-            if (winsEl) winsEl.textContent = String(data.wins);
-            if (lossesEl) lossesEl.textContent = String(data.losses);
+            if (winsEl) winsEl.textContent = String(data.wins ?? 0);
+            if (drawsEl) drawsEl.textContent = String(data.draws ?? 0);
+            if (lossesEl) lossesEl.textContent = String(data.losses ?? 0);
             this.updateAuthUI(data.username, data.rating);
 
             if (!listEl) return;
@@ -595,11 +584,42 @@ class UI {
     /* --- Overlays & Navigation --- */
 
     openOverlay(id) {
-        document.getElementById(id)?.classList.add('active');
+        const overlay = document.getElementById(id);
+        if (!overlay) return;
+        if (!this.hasOpenOverlay()) {
+            this._lastFocusedEl = document.activeElement;
+        }
+        overlay.classList.add('active');
+        const focusable = this.getFocusableElements(overlay);
+        if (focusable.length > 0) {
+            focusable[0].focus();
+        }
     }
 
-    closeAllOverlays() {
+    getFocusableElements(container) {
+        return Array.from(
+            container.querySelectorAll(
+                'button:not([disabled]):not([hidden]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )
+        ).filter((el) => el.offsetParent !== null);
+    }
+
+    cancelMatchmakingQueue() {
+        if (!this.isQueued) return;
+        this.resetQueueUI();
+        postJson('/api/matchmaking/leave').catch(() => {});
+    }
+
+    closeAllOverlays({ keepQueue = false } = {}) {
+        const hadOpen = this.hasOpenOverlay();
+        if (!keepQueue && this.isQueued) {
+            this.cancelMatchmakingQueue();
+        }
         document.querySelectorAll('.setup-overlay').forEach((ov) => ov.classList.remove('active'));
+        if (hadOpen && this._lastFocusedEl && typeof this._lastFocusedEl.focus === 'function') {
+            this._lastFocusedEl.focus();
+            this._lastFocusedEl = null;
+        }
     }
 
     hasOpenOverlay() {
@@ -608,6 +628,25 @@ class UI {
 
     initGlobalKeyListeners() {
         document.addEventListener('keydown', (e) => {
+            if (e.key === 'Tab') {
+                const activeOverlay = document.querySelector('.setup-overlay.active');
+                if (activeOverlay) {
+                    const focusable = this.getFocusableElements(activeOverlay);
+                    if (focusable.length > 0) {
+                        const first = focusable[0];
+                        const last = focusable[focusable.length - 1];
+                        if (e.shiftKey && document.activeElement === first) {
+                            e.preventDefault();
+                            last.focus();
+                        } else if (!e.shiftKey && document.activeElement === last) {
+                            e.preventDefault();
+                            first.focus();
+                        }
+                    }
+                }
+                return;
+            }
+
             if (e.key === 'Escape') {
                 this.closeAllOverlays();
                 this.hideConfirmBars();
@@ -752,7 +791,7 @@ class UI {
                 this.isQueued = true;
 
                 try {
-                    const res = await fetch('/api/matchmaking/join', { method: 'POST' });
+                    const res = await postJson('/api/matchmaking/join');
                     const data = await res.json();
                     if (!res.ok) throw new Error(data.error || this.tr('errNetwork'));
                     if (data.matched) {
@@ -767,9 +806,8 @@ class UI {
         }
 
         if (cancelQBtn) {
-            cancelQBtn.addEventListener('click', async () => {
-                await fetch('/api/matchmaking/leave', { method: 'POST' }).catch(() => {});
-                this.resetQueueUI();
+            cancelQBtn.addEventListener('click', () => {
+                this.cancelMatchmakingQueue();
             });
         }
 
@@ -781,7 +819,7 @@ class UI {
                 createRoomBtn.disabled = true;
                 createRoomBtn.textContent = this.tr('creatingRoom');
                 try {
-                    const res = await fetch('/api/games/create', { method: 'POST' });
+                    const res = await postJson('/api/games/create');
                     if (!res.ok) throw new Error(this.tr('errNetwork'));
                     const data = await res.json();
                     this.enterMultiplayerGame(data.room_id, 'red');
@@ -811,7 +849,7 @@ class UI {
                 const btn = document.getElementById('btn-join-room');
                 btn.disabled = true;
                 try {
-                    const res = await fetch(`/api/games/join/${encodeURIComponent(code)}`, { method: 'POST' });
+                    const res = await postJson(`/api/games/join/${encodeURIComponent(code)}`);
                     const data = await res.json();
                     if (res.ok && data.success) {
                         roomInput.value = '';
@@ -840,6 +878,8 @@ class UI {
     }
 
     async startAiMatch() {
+        this.abortPendingEngineCalls();
+        const mySeq = this.matchSeq;
         this.gameMode = 'ai';
         this.isGuest = true;
         this.roomID = 'guest';
@@ -853,21 +893,27 @@ class UI {
         this.gameState.players = null;
         this.hintMove = null;
         this.viewPly = null;
+        this.aiThinking = false;
         this.hideConfirmBars();
         this.updateRoomBar();
         this.closeAllOverlays();
 
         await this.initGuestGame();
+        if (this.matchSeq !== mySeq) return;
         this.hasActiveGame = true;
         this.persistSessionMeta();
         this.switchView('game');
 
         if (this.playerColor === 'black' && this.gameState.turn === 'red' && !this.gameState.game_over) {
-            setTimeout(() => this.makeGuestAiMove(), 120);
+            setTimeout(() => {
+                if (this.matchSeq === mySeq) this.makeGuestAiMove();
+            }, 120);
         }
     }
 
     async startLocalMatch() {
+        this.abortPendingEngineCalls();
+        const mySeq = this.matchSeq;
         this.gameMode = 'local';
         this.isGuest = true;
         this.roomID = 'guest';
@@ -881,34 +927,43 @@ class UI {
         this.gameState.players = null;
         this.hintMove = null;
         this.viewPly = null;
+        this.aiThinking = false;
         this.hideConfirmBars();
         this.updateRoomBar();
         this.closeAllOverlays();
 
         await this.initGuestGame();
+        if (this.matchSeq !== mySeq) return;
         this.hasActiveGame = true;
         this.persistSessionMeta();
         this.switchView('game');
     }
 
     enterMultiplayerGame(roomID, role = 'red') {
+        if (this.gameMode === 'multiplayer' && this.roomID === roomID && this.hasActiveGame) {
+            return;
+        }
+        this.abortPendingEngineCalls();
         this.roomID = roomID;
         this.playerColor = role;
         this.boardFlipped = role === 'black';
         this.gameMode = 'multiplayer';
         this.isGuest = false;
         this.isTimed = true;
+        this.aiThinking = false;
         this.gameState.end_reason = null;
         this.hintMove = null;
         this.viewPly = null;
         this.hideConfirmBars();
 
         this.updateRoomBar();
-        this.closeAllOverlays();
+        this.closeAllOverlays({ keepQueue: true });
         this.hasActiveGame = true;
         this.switchView('game');
         this.ensureSocketConnected();
-        this.socket.emit('join', { room: this.roomID });
+        if (this.socket?.connected) {
+            this.socket.emit('join', { room: this.roomID });
+        }
     }
 
     updateRoomBar() {
@@ -925,42 +980,50 @@ class UI {
     }
 
     ensureSocketConnected() {
-        if (this.socket && this.socket.connected) return;
-        if (!this.socket) {
-            this.socket = io();
-            this.socket.on('init_state', (data) => {
-                if (this.gameMode === 'multiplayer') {
-                    this.updateGameState(data, false, false, false);
-                }
-            });
-            this.socket.on('room_sync', (data) => {
-                if (this.gameMode === 'multiplayer') {
-                    this.updateGameState(data, false, false, false);
-                }
-            });
-            this.socket.on('move_update', (data) => {
-                if (this.gameMode === 'multiplayer') {
-                    this.updateGameState(data, true, false, true);
-                    if (data.game_over) {
-                        this.checkExistingAuth();
-                    }
-                }
-            });
-            this.socket.on('match_found', (data) => {
-                this.resetQueueUI();
-                this.enterMultiplayerGame(data.room_id, data.role);
-            });
-            this.socket.on('error_msg', (data) => {
-                if (data?.error) {
-                    this.updateStatusBanner({ type: 'check', text: data.error });
-                }
-            });
+        if (this.socket) {
+            if (!this.socket.connected) {
+                this.socket.connect();
+            }
+            return;
         }
+        this.socket = io();
+        this.socket.on('connect', () => {
+            if (this.gameMode === 'multiplayer' && this.roomID && this.hasActiveGame) {
+                this.socket.emit('join', { room: this.roomID });
+            }
+        });
+        this.socket.on('init_state', (data) => {
+            if (this.gameMode === 'multiplayer') {
+                this.updateGameState(data, false, false, false);
+            }
+        });
+        this.socket.on('room_sync', (data) => {
+            if (this.gameMode === 'multiplayer') {
+                this.updateGameState(data, false, false, false);
+            }
+        });
+        this.socket.on('move_update', (data) => {
+            if (this.gameMode === 'multiplayer') {
+                this.updateGameState(data, true, false, true);
+                if (data.game_over) {
+                    this.checkExistingAuth();
+                }
+            }
+        });
+        this.socket.on('match_found', (data) => {
+            this.resetQueueUI();
+            this.enterMultiplayerGame(data.room_id, data.role);
+        });
+        this.socket.on('error_msg', (data) => {
+            if (data?.error) {
+                this.updateStatusBanner({ type: 'check', text: data.error });
+            }
+        });
     }
 
     async initGuestGame() {
         try {
-            await fetch('/api/guest/reset', { method: 'POST' });
+            await postJson('/api/guest/reset');
             const res = await fetch('/api/guest/state');
             const data = await res.json();
             this.updateGameState(data, false, false, false);
@@ -1009,6 +1072,7 @@ class UI {
 
         document.getElementById('btn-sound')?.addEventListener('click', () => {
             this.soundEnabled = !this.soundEnabled;
+            this.sound.setEnabled(this.soundEnabled);
             this.saveBoolPref(SOUND_KEY, this.soundEnabled);
             this.updatePrefButtons();
         });
@@ -1053,11 +1117,7 @@ class UI {
                 return;
             }
             try {
-                const res = await fetch('/api/guest/draw', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ reason: 'agreement' }),
-                });
+                const res = await postJson('/api/guest/draw', { reason: 'agreement' });
                 const data = await res.json();
                 this.updateGameState(data, false, false, false);
             } catch {
@@ -1094,11 +1154,7 @@ class UI {
             }
             const resigningSide = this.gameMode === 'local' ? this.gameState.turn : this.playerColor;
             try {
-                const res = await fetch('/api/guest/resign', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ side: resigningSide }),
-                });
+                const res = await postJson('/api/guest/resign', { side: resigningSide });
                 const data = await res.json();
                 this.hintMove = null;
                 this.updateGameState(data, false, false, false);
@@ -1217,7 +1273,7 @@ class UI {
             }
         });
 
-        document.addEventListener('pointerup', (e) => {
+        document.addEventListener('pointerup', async (e) => {
             const d = this.dragState;
             if (!d) return;
             this.dragState = null;
@@ -1231,6 +1287,10 @@ class UI {
             const rect = this.boardEl.getBoundingClientRect();
             const dc = Math.round(((e.clientX - rect.left) / rect.width) * 8);
             const dr = Math.round(((e.clientY - rect.top) / rect.height) * 9);
+
+            if (d.movesPromise) {
+                await d.movesPromise;
+            }
 
             if (dc >= 0 && dc <= 8 && dr >= 0 && dr <= 9) {
                 const target = this.fromDisplay(dr, dc);
@@ -1260,27 +1320,38 @@ class UI {
         }
 
         e.preventDefault();
-        this.dragState = {
+        const drag = {
             r, c,
             startX: e.clientX,
             startY: e.clientY,
             dragging: false,
             el: pieceEl,
+            movesPromise: null,
         };
+        this.dragState = drag;
 
         if (!this.selectedCell || this.selectedCell.r !== r || this.selectedCell.c !== c) {
             this.selectedCell = { r, c };
-            try {
-                const res = await fetch('/api/valid_moves', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ r, c, room: this.isGuest ? 'guest' : this.roomID }),
-                });
-                this.validMoves = await res.json();
-                this.renderValidMoveDotsOnly();
-            } catch {
-                this.validMoves = [];
-            }
+            this.validMoves = [];
+            const seq = ++this._validMovesSeq;
+            drag.movesPromise = (async () => {
+                try {
+                    const res = await postJson('/api/valid_moves', {
+                        r,
+                        c,
+                        room: this.isGuest ? 'guest' : this.roomID,
+                    });
+                    const moves = res.ok ? await res.json() : [];
+                    if (seq !== this._validMovesSeq) return;
+                    this.validMoves = Array.isArray(moves) ? moves : [];
+                    if (this.selectedCell && this.selectedCell.r === r && this.selectedCell.c === c) {
+                        this.renderValidMoveDotsOnly();
+                    }
+                } catch {
+                    if (seq === this._validMovesSeq) this.validMoves = [];
+                }
+            })();
+            await drag.movesPromise;
         }
     }
 
@@ -1375,17 +1446,15 @@ class UI {
         if (this.gameState.game_over || this.aiThinking || this.gameMode === 'multiplayer') return;
         if (this.viewPly !== null) this.jumpToLive();
 
+        const reqSeq = this.matchSeq;
         const btn = document.getElementById('btn-hint');
         btn.disabled = true;
         btn.textContent = this.tr('btnThinking');
 
         try {
-            const res = await fetch('/api/guest/hint', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ level: 'hard' }),
-            });
+            const res = await postJson('/api/guest/hint', { level: 'hard' });
             const data = await res.json();
+            if (reqSeq !== this.matchSeq) return;
             if (data.hint) {
                 this.hintMove = data.hint;
                 this.renderHintArrow();
@@ -1398,9 +1467,9 @@ class UI {
                 });
             }
         } catch (err) {
-            console.error('Hint failed', err);
+            if (err?.name !== 'AbortError') console.error('Hint failed', err);
         } finally {
-            btn.disabled = false;
+            btn.disabled = this.gameMode === 'multiplayer' || this.gameState.game_over || this.aiThinking;
             btn.textContent = this.tr('btnHint');
         }
     }
@@ -1413,11 +1482,7 @@ class UI {
             : 1;
 
         try {
-            const res = await fetch('/api/guest/undo', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ steps }),
-            });
+            const res = await postJson('/api/guest/undo', { steps });
             const data = await res.json();
             if (data.success) {
                 this.hintMove = null;
@@ -1461,11 +1526,7 @@ class UI {
                 this.updateActionStates();
                 this.updateEvalBar();
                 this.updateNavLock();
-                fetch('/api/guest/timeout', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ side: turn }),
-                }).catch(() => {});
+                postJson('/api/guest/timeout', { side: turn }).catch(() => {});
             }
         }, 1000);
     }
@@ -1725,16 +1786,16 @@ class UI {
         this.hideConfirmBars();
 
         if (this.isGuest) {
-            const res = await fetch('/api/guest/move', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(movePayload),
-            });
+            const reqSeq = this.matchSeq;
+            const res = await postJson('/api/guest/move', movePayload);
             const result = await res.json();
+            if (reqSeq !== this.matchSeq) return;
             this.updateGameState(result, true, wasCapture, animate);
 
             if (!result.game_over && result.turn !== this.playerColor && this.gameMode === 'ai') {
-                setTimeout(() => this.makeGuestAiMove(), 120);
+                setTimeout(() => {
+                    if (this.matchSeq === reqSeq) this.makeGuestAiMove();
+                }, 120);
             }
         } else {
             this.socket?.emit('move', {
@@ -1765,22 +1826,27 @@ class UI {
             if (this.selectedCell && this.selectedCell.r === r && this.selectedCell.c === c) {
                 this.selectedCell = null;
                 this.validMoves = [];
+                this._validMovesSeq += 1;
                 this.renderBoard();
                 return;
             }
 
             this.selectedCell = { r, c };
+            this.validMoves = [];
+            const seq = ++this._validMovesSeq;
             try {
-                const res = await fetch('/api/valid_moves', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ r, c, room: this.isGuest ? 'guest' : this.roomID }),
+                const res = await postJson('/api/valid_moves', {
+                    r,
+                    c,
+                    room: this.isGuest ? 'guest' : this.roomID,
                 });
-                this.validMoves = await res.json();
+                const moves = res.ok ? await res.json() : [];
+                if (seq !== this._validMovesSeq) return;
+                this.validMoves = Array.isArray(moves) ? moves : [];
             } catch {
-                this.validMoves = [];
+                if (seq === this._validMovesSeq) this.validMoves = [];
             }
-            this.renderBoard();
+            if (seq === this._validMovesSeq) this.renderBoard();
             return;
         }
 
@@ -1789,6 +1855,7 @@ class UI {
             if (!isMoveValid) {
                 this.selectedCell = null;
                 this.validMoves = [];
+                this._validMovesSeq += 1;
                 this.renderBoard();
                 return;
             }
@@ -1802,7 +1869,12 @@ class UI {
     }
 
     async makeGuestAiMove() {
-        if (this.gameState.game_over) return;
+        if (this.gameState.game_over || !this.hasActiveGame) return;
+        const reqSeq = this.matchSeq;
+        if (this._aiAbort) this._aiAbort.abort();
+        const controller = new AbortController();
+        this._aiAbort = controller;
+
         this.aiThinking = true;
         this.updateStatusBanner({
             type: 'info',
@@ -1814,20 +1886,24 @@ class UI {
             const prevCapturedCount =
                 (this.gameState.captured?.red?.length || 0) +
                 (this.gameState.captured?.black?.length || 0);
-            const res = await fetch('/api/guest/ai_move', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ level: this.aiLevel }),
-            });
+            const res = await postJson(
+                '/api/guest/ai_move',
+                { level: this.aiLevel },
+                { signal: controller.signal }
+            );
             const result = await res.json();
+            if (reqSeq !== this.matchSeq) return;
             const newCapturedCount =
                 (result.captured?.red?.length || 0) +
                 (result.captured?.black?.length || 0);
             this.aiThinking = false;
+            this._aiAbort = null;
             this.updateGameState(result, true, newCapturedCount > prevCapturedCount, true);
         } catch (err) {
+            if (reqSeq !== this.matchSeq || err?.name === 'AbortError') return;
             console.error('AI move failed', err);
             this.aiThinking = false;
+            this._aiAbort = null;
             this.updateStatusBanner();
             this.updateActionStates();
         }
