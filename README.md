@@ -1,5 +1,7 @@
 # Xiangqi Pro | Chinese Chess (中国象棋)
 
+**Live Demo:** [https://chinese-chess-3hhm.onrender.com](https://chinese-chess-3hhm.onrender.com)
+
 Xiangqi Pro is a full-stack web application for playing Traditional Chinese Chess (Xiangqi) against an AI engine, online with Elo-rated rooms and Quick Match, or locally on one screen—in both **English** and **Simplified Chinese (简体中文)**.
 
 ## Features
@@ -49,14 +51,15 @@ Xiangqi Pro is a full-stack web application for playing Traditional Chinese Ches
   - `DATABASE_URL` — PostgreSQL connection string (e.g. Supabase Session/Shared Pooler with `?sslmode=require`)
   - `SECRET_KEY` — 32-byte random hex string
   - `FLASK_ENV=production`
-  - `CORS_ORIGINS` — your deployed origin (e.g. `https://your-app.onrender.com`)
+  - `CORS_ORIGINS` — your deployed origin (e.g. `https://chinese-chess-3hhm.onrender.com`)
 
 ## Project Structure
 
-- `app.py` — Flask routes, auth/profile APIs, rate limiting, and Socket.IO handlers
+- `app.py` — Flask routes, auth/profile APIs, CSRF & rate limiting, lossless room persistence, and Socket.IO handlers
 - `models.py` — `User` and `Game` SQLAlchemy models
 - `matchmaking.py` — Elo-proximity Quick Match queue
 - `engine/xiangqi_engine.py` — Rules, notation, clocks, and AI search engine
 - `templates/` — `index.html` and `register.html`
-- `static/js/` — `main.js`, `ui.js`, `modules/diagrams.js`, `modules/i18n.js`
+- `static/js/` — `main.js`, `ui.js`, `register.js`, `modules/csrf.js`, `modules/audio.js`, `modules/diagrams.js`, `modules/i18n.js`
 - `static/css/` — `base.css`, `dashboard.css`, `game.css`, `learn.css`, `overlays.css`
+- `tests/` — `pytest` suite (`test_engine.py`, `test_app.py`)
