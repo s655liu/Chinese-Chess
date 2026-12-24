@@ -58,10 +58,12 @@ if not _raw_db_url or '[YOUR-DATABASE-PASSWORD]' in _raw_db_url:
 else:
     _db_url = _raw_db_url
 if _db_url.startswith('postgres://'):
-    _db_url = _db_url.replace('postgres://', 'postgresql://', 1)
+    _db_url = _db_url.replace('postgres://', 'postgresql+psycopg2://', 1)
+elif _db_url.startswith('postgresql://'):
+    _db_url = _db_url.replace('postgresql://', 'postgresql+psycopg2://', 1)
 app.config['SQLALCHEMY_DATABASE_URI'] = _db_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-if _db_url.startswith('postgresql://'):
+if _db_url.startswith('postgresql'):
     _pg_opts = {'pool_pre_ping': True, 'pool_recycle': 300}
     if 'supabase.com' in _db_url and 'sslmode=' not in _db_url:
         _pg_opts['connect_args'] = {'sslmode': 'require'}
@@ -757,7 +759,7 @@ def on_respond_draw(data):
 
 if __name__ == '__main__':
     port = int(os.environ.get('PORT', 8080))
-    db_kind = 'PostgreSQL' if _db_url.startswith('postgresql://') else 'SQLite'
+    db_kind = 'PostgreSQL' if _db_url.startswith('postgresql') else 'SQLite'
     print(f"Xiangqi Pro running at http://127.0.0.1:{port} (DB: {db_kind}, Socket.IO: {_async_mode})", flush=True)
     run_kwargs = {'host': '0.0.0.0', 'port': port}
     if _async_mode == 'threading':
